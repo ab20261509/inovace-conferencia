@@ -10,9 +10,10 @@ import {
 } from '../../domain/models/Separacao';
 
 export class SeparacaoApiService {
-  async listarCargas(ordemCarga?: number): Promise<CargaPendente[]> {
+  async listarCargas(ordemCarga?: number, status?: 'PENDENTES' | 'FINALIZADAS'): Promise<CargaPendente[]> {
     const params: Record<string, any> = {};
     if (ordemCarga) params.ordemCarga = ordemCarga;
+    if (status) params.status = status;
     const response = await httpClient.get<CargaPendente[]>('/api/separacao/cargas', { params });
     return response.data;
   }

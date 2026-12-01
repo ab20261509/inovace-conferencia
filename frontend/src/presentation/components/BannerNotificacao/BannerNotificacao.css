@@ -1,0 +1,198 @@
+/* ═══ BANNER FLUTUANTE DE NOTIFICAÇÃO IN-APP ═══ */
+.banner-notificacao-container {
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  right: 14px;
+  z-index: 999999;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  animation: bannerSlideDown 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes bannerSlideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-24px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.banner-notificacao-card {
+  pointer-events: auto;
+  max-width: 520px;
+  width: 100%;
+  background: #0f172a;
+  color: #ffffff;
+  border-radius: 16px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 16px 36px -6px rgba(15, 23, 42, 0.4), 0 0 0 1.5px rgba(249, 115, 22, 0.6);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.banner-notificacao-card:hover {
+  transform: translateY(1px);
+  box-shadow: 0 20px 40px -6px rgba(15, 23, 42, 0.5), 0 0 0 2px #f97316;
+}
+
+.banner-notificacao-icone-wrapper {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(249, 115, 22, 0.2);
+  border: 1px solid rgba(249, 115, 22, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  flex-shrink: 0;
+}
+
+.banner-notificacao-conteudo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.banner-notificacao-linha-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.banner-notificacao-titulo {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.banner-notificacao-tempo {
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.banner-notificacao-mensagem {
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.banner-notificacao-acoes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.banner-notificacao-btn-acao {
+  background: #ea580c;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transition: background 0.15s ease;
+}
+
+.banner-notificacao-btn-acao:hover {
+  background: #c2410c;
+}
+
+.banner-notificacao-btn-fechar {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+  transition: all 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.banner-notificacao-btn-fechar:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+/* ═══ INDICADOR DISCRETO DE STATUS DE CONEXÃO (APENAS BOLINHA COM COR) ═══ */
+.conexao-status-pill.compacta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.05);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  cursor: help;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.conexao-status-pill.compacta:hover {
+  background: rgba(15, 23, 42, 0.1);
+  transform: scale(1.08);
+}
+
+.conexao-status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.conexao-status-dot.online {
+  background: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.3);
+  animation: pulseConexao 2s infinite ease-in-out;
+}
+
+.conexao-status-dot.reconectando {
+  background: #eab308;
+  box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.3);
+  animation: pulseReconexao 1s infinite ease-in-out;
+}
+
+.conexao-status-dot.offline {
+  background: #94a3b8;
+  box-shadow: 0 0 0 2px rgba(148, 163, 184, 0.3);
+}
+
+@keyframes pulseConexao {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.2); opacity: 0.8; }
+}
+
+@keyframes pulseReconexao {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}

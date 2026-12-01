@@ -6,6 +6,7 @@ export interface ModulosUsuario {
   separacao_bipar?: boolean;
   separacao_finalizar?: boolean;
   separacao_cortar?: boolean;
+  separacao_ver_finalizadas?: boolean;
   reabastecimento?: boolean;
   reabastecimento_confirmar?: boolean;
   reabastecimento_cancelar?: boolean;
@@ -28,6 +29,7 @@ export interface ModulosUsuario {
   ver_campos_sensiveis: boolean;
   gerenciar_acessos: boolean;
   bipar_por_codprod?: boolean;
+  monitorar_operacoes_ativas?: boolean;
 }
 
 export interface UsuarioAcessoInfo {

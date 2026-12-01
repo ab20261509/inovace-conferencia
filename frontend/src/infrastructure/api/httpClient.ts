@@ -6,19 +6,23 @@ export const SERVER_URL_KEY = 'CONFERCHECK_SERVER_URL';
 export function getServerBaseUrl(): string {
   const customUrl = localStorage.getItem(SERVER_URL_KEY);
   if (customUrl && customUrl.trim()) {
-    return customUrl.trim().replace(/\/+$/, '');
+    const cleaned = customUrl.trim().replace(/^https:\/\//i, 'http://').replace(/\/+$/, '');
+    if (cleaned !== customUrl.trim()) {
+      localStorage.setItem(SERVER_URL_KEY, cleaned);
+    }
+    return cleaned;
   }
-  return (import.meta.env.VITE_API_URL as string | undefined) || '';
+  return (import.meta.env.VITE_API_URL as string | undefined)?.replace(/^https:\/\//i, 'http://') || '';
 }
 
 export function setServerBaseUrl(url: string): void {
-  const cleaned = url.trim().replace(/\/+$/, '');
+  const cleaned = url.trim().replace(/^https:\/\//i, 'http://').replace(/\/+$/, '');
   if (cleaned) {
     localStorage.setItem(SERVER_URL_KEY, cleaned);
     httpClient.defaults.baseURL = cleaned;
   } else {
     localStorage.removeItem(SERVER_URL_KEY);
-    httpClient.defaults.baseURL = (import.meta.env.VITE_API_URL as string | undefined) || '';
+    httpClient.defaults.baseURL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/^https:\/\//i, 'http://') || '';
   }
 }
 

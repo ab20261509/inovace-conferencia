@@ -1101,8 +1101,7 @@ export function GestaoRecebimentoPage() {
       {({ openDrawer, abrirConsultaProduto }) => (
         <div className="page-container">
           <AppHeader
-            titulo="Gestão de Recebimento & Sankhya"
-            subtitulo="Acompanhamento geral de conferências, tratamento de divergências e envio ao ERP"
+            titulo="Gestão de Recebimento"
             onOpenDrawer={openDrawer}
             onAbrirConsultaProduto={abrirConsultaProduto}
           />

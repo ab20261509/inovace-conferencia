@@ -1,6 +1,8 @@
 import { ReactNode } from 'react';
 import { useAuth } from '../../../application/contexts/AuthContext';
 import { Botao } from '../Botao/Botao';
+import { IndicadorConexaoAlertas } from '../BannerNotificacao/BannerNotificacao';
+import { PainelOperacoesAtivas } from '../PainelOperacoesAtivas/PainelOperacoesAtivas';
 import './AppDrawer.css';
 
 interface AppHeaderProps {
@@ -43,6 +45,8 @@ export function AppHeader({
       </div>
 
       <div className="app-header-actions">
+        <PainelOperacoesAtivas />
+        <IndicadorConexaoAlertas />
         {children}
         {temPermissao('consulta_produtos') && onAbrirConsultaProduto && (
           <button

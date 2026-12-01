@@ -74,8 +74,8 @@ export function ListaConferenciasPage() {
     [pedidosFiltrados, statusSelecionado],
   );
 
-  function handleAbrirConferencia(nunota: number, statusConferencia?: string, statusSeparacao?: string | null) {
-    navigate(`/conferencias/${nunota}`, { state: { statusConferencia } });
+  function handleAbrirConferencia(nunota: number, statusConferencia?: string, statusSeparacao?: string | null, obsPedido?: string | null) {
+    navigate(`/conferencias/${nunota}`, { state: { statusConferencia, statusSeparacao, obsPedido } });
   }
 
   function handleFiltroDinamicoChange(novosFiltros: Record<string, string>) {
@@ -166,10 +166,10 @@ export function ListaConferenciasPage() {
               className={`card-conferencia ${pedido.statusConferencia === 'Em andamento' ? 'em-andamento' : ''}`}
             >
               <div
-                onDoubleClick={() => handleAbrirConferencia(pedido.nunota, pedido.statusConferencia, pedido.statusSeparacao)}
+                onDoubleClick={() => handleAbrirConferencia(pedido.nunota, pedido.statusConferencia, pedido.statusSeparacao, pedido.obsPedido)}
                 role="button"
                 tabIndex={0}
-                onKeyDown={(e) => e.key === 'Enter' && handleAbrirConferencia(pedido.nunota, pedido.statusConferencia, pedido.statusSeparacao)}
+                onKeyDown={(e) => e.key === 'Enter' && handleAbrirConferencia(pedido.nunota, pedido.statusConferencia, pedido.statusSeparacao, pedido.obsPedido)}
                 style={{ cursor: 'pointer' }}
               >
                 <div className="card-header">
@@ -271,7 +271,10 @@ export function ListaConferenciasPage() {
                     )}
                   </div>
                   {pedido.obsPedido && (
-                    <span className="card-obs-inline">{pedido.obsPedido}</span>
+                    <div className="card-obs-destaque-vermelho">
+                      <span className="card-obs-destaque-tag">⚠️ Obs:</span>
+                      <span className="card-obs-destaque-texto">{pedido.obsPedido}</span>
+                    </div>
                   )}
                 </div>
               </div>

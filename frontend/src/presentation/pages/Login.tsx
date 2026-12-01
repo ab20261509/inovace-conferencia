@@ -5,7 +5,8 @@ import { Botao, Campo } from '../components';
 import { mensagemErroLogin } from '../../domain/erros';
 import { DotLottieReact } from '@lottiefiles/dotlottie-react';
 import { getServerBaseUrl, setServerBaseUrl } from '../../infrastructure/api/httpClient';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { appUpdateService, VersaoAppLocal } from '../../application/services/AppUpdateService';
 
 export function LoginPage() {
   const [usuario, setUsuario] = useState('');
@@ -27,11 +28,13 @@ export function LoginPage() {
   const [serverUrlInput, setServerUrlInput] = useState('');
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
   const [testMessage, setTestMessage] = useState('');
+  const [versaoLocal, setVersaoLocal] = useState<VersaoAppLocal | null>(null);
 
   const isNative = Capacitor.isNativePlatform();
 
   useEffect(() => {
     setServerUrlInput(getServerBaseUrl());
+    appUpdateService.obterVersaoLocal().then(setVersaoLocal).catch(() => {});
   }, []);
 
   async function handleTestarServidor() {
@@ -61,6 +64,21 @@ export function LoginPage() {
   function handleSalvarServidor() {
     setServerBaseUrl(serverUrlInput);
     setShowConfigModal(false);
+
+    // Sincroniza imediatamente o IP configurado com o serviço nativo Android
+    try {
+      if (Capacitor.isNativePlatform() && serverUrlInput.trim()) {
+        const NativeBridge = registerPlugin<any>('ConferCheckNativeBridge');
+        NativeBridge.sincronizarConfiguracao({
+          serverUrl: serverUrlInput.trim(),
+          codUsu: 0,
+          nomeUsu: '',
+          perfis: [],
+        }).catch((err: any) => console.warn('[Login] Falha ao sincronizar serviço nativo:', err));
+      }
+    } catch (e) {
+      console.warn('[Login] Ponte nativa indisponível:', e);
+    }
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -204,10 +222,24 @@ export function LoginPage() {
           </form>
 
           <div style={{ marginTop: 40, paddingTop: 32, borderTop: '1px solid var(--slate-100)', textAlign: 'center' }}>
-            <p style={{ fontSize: '0.82rem', color: 'var(--slate-500)' }}>
+            <p style={{ fontSize: '0.82rem', color: 'var(--slate-500)', margin: 0 }}>
               Problemas com o acesso?<br/>
               <strong style={{ color: 'var(--slate-900)' }}>Contate o Supervisor</strong>
             </p>
+            {versaoLocal && (
+              <div
+                style={{
+                  marginTop: 14,
+                  fontSize: '0.74rem',
+                  color: 'var(--slate-400)',
+                  fontWeight: 600,
+                  letterSpacing: '0.3px',
+                }}
+              >
+                ConferCheck v{versaoLocal.versionName}{' '}
+                <span style={{ opacity: 0.8 }}>(Código: {versaoLocal.versionCode})</span>
+              </div>
+            )}
           </div>
         </div>
       </div>

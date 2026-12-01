@@ -11,6 +11,7 @@ import {
 } from '../../../domain/models/Separacao';
 import { EnderecoChips, parseEndereco } from './EnderecoChips';
 import { useAuth } from '../../../application/contexts/AuthContext';
+import { notificacaoService } from '../../../application/services/NotificacaoService';
 import './SeparacaoPage.css';
 
 // Componente expansível para códigos de barras e multiplicadores de embalagem
@@ -258,14 +259,20 @@ function tocarSom(tipo: 'sucesso' | 'erro' | 'alerta') {
 }
 
 export function SeparacaoPage() {
-  const { temPermissao } = useAuth();
+  const { temPermissao, user } = useAuth();
   const podeIniciar = temPermissao('separacao_iniciar');
   const podeBipar = temPermissao('separacao_bipar');
   const podeFinalizar = temPermissao('separacao_finalizar');
   const podeCortar = temPermissao('separacao_cortar');
+  const podeVerFinalizadas = Boolean(
+    temPermissao('separacao_ver_finalizadas') ||
+    user?.nomeUsu?.toUpperCase() === 'SUP' ||
+    temPermissao('gerenciar_acessos')
+  );
 
   // Estados de navegação e dados
   const [cargas, setCargas] = useState<CargaPendente[]>([]);
+  const [abaListaCargas, setAbaListaCargas] = useState<'PENDENTES' | 'FINALIZADAS'>('PENDENTES');
   const [filtroOrdemCarga, setFiltroOrdemCarga] = useState('');
   const [tipoOrdenacao, setTipoOrdenacao] = useState<'PRIORIDADE' | 'CARGA_DESC' | 'CARGA_ASC' | 'VOLUME_DESC' | 'VOLUME_ASC' | 'ITENS_DESC'>('PRIORIDADE');
 
@@ -300,6 +307,21 @@ export function SeparacaoPage() {
     }
   }, [cargas, tipoOrdenacao]);
   const [sessaoAtiva, setSessaoAtiva] = useState<Separacao | null>(null);
+  const sessaoAtivaRef = useRef<Separacao | null>(null);
+
+  useEffect(() => {
+    sessaoAtivaRef.current = sessaoAtiva;
+  }, [sessaoAtiva]);
+
+  // Ao sair da tela ou desmontar, pausa a operação caso ainda não esteja finalizada
+  useEffect(() => {
+    return () => {
+      const ativa = sessaoAtivaRef.current;
+      if (ativa && ativa.status !== 'FINALIZADA') {
+        notificacaoService.pausarOperacao(`SEP-${ativa.ordemCarga}`, user?.nomeUsu);
+      }
+    };
+  }, [user]);
   const [itens, setItens] = useState<SeparacaoItem[]>([]);
   const [itensConsolidados, setItensConsolidados] = useState<SeparacaoItemConsolidado[]>([]);
   const [progresso, setProgresso] = useState({
@@ -327,10 +349,8 @@ export function SeparacaoPage() {
   const [alteracoesErp, setAlteracoesErp] = useState<AlteracaoErpItem[]>([]);
   const [ultimoSyncEm, setUltimoSyncEm] = useState<string>('');
 
-  // Modais de Finalização e Histórico
+  // Modal de Finalização
   const [modalFinalizarAberto, setModalFinalizarAberto] = useState(false);
-  const [modalBipagensAberto, setModalBipagensAberto] = useState(false);
-  const [bipagens, setBipagens] = useState<any[]>([]);
   const [justificativa, setJustificativa] = useState('');
   const [imagemAmpliada, setImagemAmpliada] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
@@ -461,28 +481,33 @@ export function SeparacaoPage() {
   }, []);
 
   // 1. Carregar lista inicial de cargas
-  const carregarCargas = useCallback(async (ordem?: number) => {
+  const carregarCargas = useCallback(async (ordem?: number, statusAba: 'PENDENTES' | 'FINALIZADAS' = abaListaCargas) => {
     try {
       setCarregando(true);
-      const res = await separacaoApiService.listarCargas(ordem);
+      const res = await separacaoApiService.listarCargas(ordem, statusAba);
       setCargas(res);
     } catch (err: any) {
       setMensagemStatus({ tipo: 'erro', texto: err.response?.data?.error || err.message });
     } finally {
       setCarregando(false);
     }
-  }, []);
+  }, [abaListaCargas]);
+
+  const handleTrocarAbaCargas = (novaAba: 'PENDENTES' | 'FINALIZADAS') => {
+    setAbaListaCargas(novaAba);
+    carregarCargas(filtroOrdemCarga ? Number(filtroOrdemCarga) : undefined, novaAba);
+  };
 
   useEffect(() => {
     carregarCargas();
   }, [carregarCargas]);
 
   // 2. Iniciar / Retomar sessão de separação
-  const handleIniciarSeparacao = async (ordemCarga: number) => {
-    if (!podeIniciar) {
+  const handleIniciarSeparacao = async (ordemCarga: number, isVisualizacao: boolean = false) => {
+    if (!podeIniciar && !(isVisualizacao && podeVerFinalizadas)) {
       setMensagemStatus({
         tipo: 'erro',
-        texto: 'Acesso negado: seu usuário não possui permissão para iniciar ou continuar separações de carga.',
+        texto: 'Acesso negado: seu usuário não possui permissão para acessar esta separação de carga.',
       });
       tocarSom('erro');
       return;
@@ -823,38 +848,7 @@ export function SeparacaoPage() {
     }
   };
 
-  // 6. Consultar e estornar bipagens
-  const abrirModalBipagens = async () => {
-    if (!sessaoAtiva) return;
-    try {
-      const res = await separacaoApiService.listarBipagens(sessaoAtiva.id);
-      setBipagens(res);
-      setModalBipagensAberto(true);
-    } catch (err: any) {
-      alert(err.message);
-    }
-  };
-
-  const handleEstornarBipagem = async (bipId: string) => {
-    if (!confirm('Deseja realmente estornar esta bipagem?')) return;
-    try {
-      await separacaoApiService.anularBipagem(bipId);
-      tocarSom('sucesso');
-      if (sessaoAtiva) {
-        const dados = await separacaoApiService.obterSeparacao(sessaoAtiva.id);
-        setItens(dados.itens);
-        setItensConsolidados(dados.itensConsolidados);
-        setProgresso(dados.progresso);
-        const resBips = await separacaoApiService.listarBipagens(sessaoAtiva.id);
-        setBipagens(resBips);
-      }
-    } catch (err: any) {
-      tocarSom('erro');
-      alert(err.message);
-    }
-  };
-
-  // 6.1 Modal de Estorno de Bipagens por Produto
+  // 6. Modal de Estorno de Bipagens por Produto
   const handleAbrirModalEstornoProduto = async (item: SeparacaoItemConsolidado) => {
     if (!sessaoAtiva) return;
     try {
@@ -885,7 +879,6 @@ export function SeparacaoPage() {
         setProgresso(dados.progresso);
 
         const resBips = await separacaoApiService.listarBipagens(sessaoAtiva.id);
-        setBipagens(resBips);
 
         const itemAtual = modalEstornoProduto.item;
         const bipesRestantes = (resBips || []).filter(
@@ -1057,57 +1050,56 @@ export function SeparacaoPage() {
               <div className={`separacao-header-actions ${sessaoAtiva ? 'separacao-header-actions-sessao' : ''}`}>
                 {sessaoAtiva ? (
                   <>
-                    <button
-                      type="button"
-                      className="separacao-btn"
-                      style={{ background: '#f59e0b', color: '#ffffff', fontWeight: 700 }}
-                      onClick={() => handleSolicitarReabastecimento()}
-                      disabled={solicitandoReabastecimento || progresso.itensPendentes === 0}
-                      title={
-                        progresso.itensPendentes === 0
-                          ? 'Não há itens pendentes para solicitar reabastecimento'
-                          : 'Acionar equipe de empilhadeira para buscar produtos no estoque/pulmão'
-                      }
-                    >
-                      {solicitandoReabastecimento ? '🚜 Solicitando...' : '🚜 Solicitar Reabastecimento'}
-                    </button>
-                    <button
-                      type="button"
-                      className="separacao-btn separacao-btn-secondary"
-                      onClick={() => executarSincronizacao(sessaoAtiva.id, true)}
-                      disabled={sincronizando}
-                      title={`Última verificação: ${ultimoSyncEm}`}
-                    >
-                      {sincronizando ? '🔄 Sincronizando...' : '🔄 Sincronizar ERP'}
-                    </button>
-                    <button
-                      type="button"
-                      className="separacao-btn separacao-btn-secondary"
-                      onClick={abrirModalBipagens}
-                    >
-                      📋 Histórico ({bipagens.length || 'Bipes'})
-                    </button>
-                    <button
-                      type="button"
-                      className="separacao-btn separacao-btn-success"
-                      onClick={() => setModalFinalizarAberto(true)}
-                      disabled={!podeFinalizar}
-                      title={!podeFinalizar ? 'Acesso negado: seu usuário não possui permissão para finalizar separação' : undefined}
-                      style={{
-                        opacity: podeFinalizar ? 1 : 0.6,
-                        cursor: podeFinalizar ? 'pointer' : 'not-allowed',
-                      }}
-                    >
-                      ✓ Concluir Carga
-                    </button>
+                    {sessaoAtiva.status !== 'FINALIZADA' && (
+                      <>
+                        <button
+                          type="button"
+                          className="separacao-btn"
+                          style={{ background: '#f59e0b', color: '#ffffff', fontWeight: 700 }}
+                          onClick={() => handleSolicitarReabastecimento()}
+                          disabled={solicitandoReabastecimento || progresso.itensPendentes === 0}
+                          title={
+                            progresso.itensPendentes === 0
+                              ? 'Não há itens pendentes para solicitar reabastecimento'
+                              : 'Acionar equipe de empilhadeira para buscar produtos no estoque/pulmão'
+                          }
+                        >
+                          {solicitandoReabastecimento ? '🚜 Solicitando...' : '🚜 Solicitar Reabastecimento'}
+                        </button>
+                        <button
+                          type="button"
+                          className="separacao-btn separacao-btn-secondary"
+                          onClick={() => executarSincronizacao(sessaoAtiva.id, true)}
+                          disabled={sincronizando}
+                          title={`Última verificação: ${ultimoSyncEm}`}
+                        >
+                          {sincronizando ? '🔄 Sincronizando...' : '🔄 Sincronizar ERP'}
+                        </button>
+                        <button
+                          type="button"
+                          className="separacao-btn separacao-btn-success"
+                          onClick={() => setModalFinalizarAberto(true)}
+                          disabled={!podeFinalizar}
+                          title={!podeFinalizar ? 'Acesso negado: seu usuário não possui permissão para finalizar separação' : undefined}
+                          style={{
+                            opacity: podeFinalizar ? 1 : 0.6,
+                            cursor: podeFinalizar ? 'pointer' : 'not-allowed',
+                          }}
+                        >
+                          ✓ Concluir Carga
+                        </button>
+                      </>
+                    )}
                     <button
                       type="button"
                       className="separacao-btn separacao-btn-secondary"
                       onClick={() => {
-                        if (confirm('Deseja retornar à listagem de cargas?')) {
-                          setSessaoAtiva(null);
-                          carregarCargas();
+                        if (sessaoAtiva.status !== 'FINALIZADA') {
+                          if (!confirm('Deseja retornar à listagem de cargas?')) return;
+                          notificacaoService.pausarOperacao(`SEP-${sessaoAtiva.ordemCarga}`, user?.nomeUsu);
                         }
+                        setSessaoAtiva(null);
+                        carregarCargas(undefined, abaListaCargas);
                       }}
                     >
                       Voltar às Cargas
@@ -1117,7 +1109,7 @@ export function SeparacaoPage() {
                   <button
                     type="button"
                     className="separacao-btn separacao-btn-primary separacao-btn-atualizar-cargas"
-                    onClick={() => carregarCargas(filtroOrdemCarga ? Number(filtroOrdemCarga) : undefined)}
+                    onClick={() => carregarCargas(filtroOrdemCarga ? Number(filtroOrdemCarga) : undefined, abaListaCargas)}
                     disabled={carregando}
                     title="Atualizar listagem de ordens de carga do ERP"
                   >
@@ -1130,6 +1122,26 @@ export function SeparacaoPage() {
             {/* ═══ TELA 1: SELEÇÃO DE ORDEM DE CARGA ═══ */}
             {!sessaoAtiva && (
               <div>
+                {/* Abas de Navegação entre Pendentes e Finalizadas (visível se tiver permissão) */}
+                {podeVerFinalizadas && (
+                  <div className="separacao-abas-status-cargas">
+                    <button
+                      type="button"
+                      className={`separacao-aba-status-btn ${abaListaCargas === 'PENDENTES' ? 'ativo' : ''}`}
+                      onClick={() => handleTrocarAbaCargas('PENDENTES')}
+                    >
+                      ⏳ Cargas Pendentes
+                    </button>
+                    <button
+                      type="button"
+                      className={`separacao-aba-status-btn ${abaListaCargas === 'FINALIZADAS' ? 'ativo' : ''}`}
+                      onClick={() => handleTrocarAbaCargas('FINALIZADAS')}
+                    >
+                      ✅ Cargas Finalizadas (Últimos 7 dias)
+                    </button>
+                  </div>
+                )}
+
                 {/* Campo Rápido de Busca de Carga (Inline no fluxo normal) */}
                 <div className="separacao-busca-carga-card">
                   <form
@@ -1180,7 +1192,7 @@ export function SeparacaoPage() {
                 {/* Grade de Cargas Pendentes com Ordenador */}
                 <div className="separacao-cargas-topo-lista">
                   <h2 className="separacao-cargas-titulo">
-                    Ordens de Carga Pendentes ({cargasOrdenadas.length})
+                    {abaListaCargas === 'FINALIZADAS' ? 'Ordens de Carga Finalizadas' : 'Ordens de Carga Pendentes'} ({cargasOrdenadas.length})
                   </h2>
 
                   <div className="separacao-cargas-sort-wrapper">
@@ -1206,7 +1218,11 @@ export function SeparacaoPage() {
                 {cargasOrdenadas.length === 0 ? (
                   <div style={{ textAlign: 'center', padding: 36, background: '#ffffff', borderRadius: 12, border: '1px solid #e2e8f0' }}>
                     <p style={{ color: '#64748b', fontSize: 14 }}>
-                      {carregando ? 'Buscando cargas no Sankhya...' : 'Nenhuma ordem de carga de venda pendente encontrada.'}
+                      {carregando
+                        ? 'Buscando cargas no Sankhya...'
+                        : abaListaCargas === 'FINALIZADAS'
+                        ? 'Nenhuma ordem de carga finalizada encontrada no período recente.'
+                        : 'Nenhuma ordem de carga de venda pendente encontrada.'}
                     </p>
                   </div>
                 ) : (
@@ -1269,17 +1285,17 @@ export function SeparacaoPage() {
 
                         <button
                           type="button"
-                          className="separacao-btn separacao-btn-primary"
+                          className={`separacao-btn ${c.statusLocal === 'FINALIZADA' ? 'separacao-btn-secondary' : 'separacao-btn-primary'}`}
                           style={{
                             marginTop: 14,
                             width: '100%',
                             minHeight: 44,
-                            opacity: podeIniciar ? 1 : 0.6,
-                            cursor: podeIniciar ? 'pointer' : 'not-allowed',
+                            opacity: podeIniciar || (c.statusLocal === 'FINALIZADA' && podeVerFinalizadas) ? 1 : 0.6,
+                            cursor: podeIniciar || (c.statusLocal === 'FINALIZADA' && podeVerFinalizadas) ? 'pointer' : 'not-allowed',
                           }}
-                          disabled={!podeIniciar}
-                          title={!podeIniciar ? 'Acesso negado: seu usuário não possui permissão para iniciar separações' : undefined}
-                          onClick={() => handleIniciarSeparacao(c.ordemCarga)}
+                          disabled={!podeIniciar && !(c.statusLocal === 'FINALIZADA' && podeVerFinalizadas)}
+                          title={!podeIniciar && !(c.statusLocal === 'FINALIZADA' && podeVerFinalizadas) ? 'Acesso negado: seu usuário não possui permissão para acessar esta carga' : undefined}
+                          onClick={() => handleIniciarSeparacao(c.ordemCarga, c.statusLocal === 'FINALIZADA')}
                         >
                           {c.statusLocal === 'REABASTECIDO'
                             ? 'Continuar Separação (Reabastecido) ⚡'
@@ -1287,6 +1303,8 @@ export function SeparacaoPage() {
                             ? 'Acompanhar Separação ➔'
                             : c.statusLocal === 'EM_ANDAMENTO'
                             ? 'Continuar Separação ➔'
+                            : c.statusLocal === 'FINALIZADA'
+                            ? 'Visualizar Separação ➔'
                             : 'Separar Carga ➔'}
                         </button>
                       </div>
@@ -1420,21 +1438,6 @@ export function SeparacaoPage() {
 
                       <button
                         type="button"
-                        className="separacao-sheet-btn separacao-sheet-btn-secondary"
-                        onClick={() => {
-                          setPainelAcoesAberto(false);
-                          abrirModalBipagens();
-                        }}
-                      >
-                        <span className="separacao-sheet-btn-icon">📋</span>
-                        <div className="separacao-sheet-btn-info">
-                          <strong>Histórico de Bipagens</strong>
-                          <small>{bipagens.length || 0} bip(es) registrados nesta carga</small>
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
                         className="separacao-sheet-btn separacao-sheet-btn-success"
                         onClick={() => {
                           setPainelAcoesAberto(false);
@@ -1456,6 +1459,9 @@ export function SeparacaoPage() {
                         onClick={() => {
                           setPainelAcoesAberto(false);
                           if (confirm('Deseja retornar à listagem de cargas?')) {
+                            if (sessaoAtiva) {
+                              notificacaoService.pausarOperacao(`SEP-${sessaoAtiva.ordemCarga}`, user?.nomeUsu);
+                            }
                             setSessaoAtiva(null);
                             carregarCargas();
                           }
@@ -1488,59 +1494,75 @@ export function SeparacaoPage() {
                     </button>
                   </div>
 
-                  {/* Barra de Bipagem */}
-                  <div className="separacao-scanner-card separacao-scanner-docked">
-                    <form className="separacao-scanner-form" onSubmit={handleBipar}>
-                      <div className="separacao-scanner-input-wrapper">
-                        <input
-                          ref={inputCodigoRef}
-                          type="text"
-                          className="separacao-scanner-input"
-                          placeholder={
-                            podeBipar
-                              ? 'Bipar ou digitar Código / Ref...'
-                              : 'Sem permissão para bipar'
-                          }
-                          value={codigoBarras}
-                          onChange={(e) => setCodigoBarras(e.target.value)}
-                          disabled={bipando || !podeBipar}
-                          autoFocus={podeBipar}
-                        />
+                  {/* Barra de Bipagem ou Banner Somente Leitura */}
+                  {sessaoAtiva.status === 'FINALIZADA' ? (
+                    <div className="separacao-scanner-card separacao-scanner-docked separacao-modo-somente-leitura">
+                      <div className="separacao-banner-leitura-conteudo">
+                        <span className="separacao-banner-leitura-icone">🔒</span>
+                        <div>
+                          <strong style={{ fontSize: '0.92rem', color: '#0f172a' }}>
+                            Carga Finalizada (Modo Somente Leitura)
+                          </strong>
+                          <span style={{ display: 'block', fontSize: '0.8rem', color: '#64748b', marginTop: 2 }}>
+                            Concluída por {sessaoAtiva.usuario} • Bipagens e alterações bloqueadas
+                          </span>
+                        </div>
                       </div>
+                    </div>
+                  ) : (
+                    <div className="separacao-scanner-card separacao-scanner-docked">
+                      <form className="separacao-scanner-form" onSubmit={handleBipar}>
+                        <div className="separacao-scanner-input-wrapper">
+                          <input
+                            ref={inputCodigoRef}
+                            type="text"
+                            className="separacao-scanner-input"
+                            placeholder={
+                              podeBipar
+                                ? 'Bipar ou digitar Código / Ref...'
+                                : 'Sem permissão para bipar'
+                            }
+                            value={codigoBarras}
+                            onChange={(e) => setCodigoBarras(e.target.value)}
+                            disabled={bipando || !podeBipar}
+                            autoFocus={podeBipar}
+                          />
+                        </div>
 
-                      <div className="separacao-scanner-qtd-wrapper">
-                        <input
-                          type="number"
-                          min="1"
-                          className="separacao-scanner-qtd-input"
-                          value={quantidade}
-                          onChange={(e) => setQuantidade(Math.max(1, Number(e.target.value)))}
-                          disabled={bipando || !podeBipar}
-                          title="Quantidade a bipar"
-                        />
-                      </div>
+                        <div className="separacao-scanner-qtd-wrapper">
+                          <input
+                            type="number"
+                            min="1"
+                            className="separacao-scanner-qtd-input"
+                            value={quantidade}
+                            onChange={(e) => setQuantidade(Math.max(1, Number(e.target.value)))}
+                            disabled={bipando || !podeBipar}
+                            title="Quantidade a bipar"
+                          />
+                        </div>
 
-                      <div className="separacao-scanner-lote-wrapper">
-                        <input
-                          type="text"
-                          className="separacao-scanner-lote-input"
-                          placeholder="Lote (opcional)"
-                          value={lote}
-                          onChange={(e) => setLote(e.target.value)}
-                          disabled={bipando || !podeBipar}
-                        />
-                      </div>
+                        <div className="separacao-scanner-lote-wrapper">
+                          <input
+                            type="text"
+                            className="separacao-scanner-lote-input"
+                            placeholder="Lote (opcional)"
+                            value={lote}
+                            onChange={(e) => setLote(e.target.value)}
+                            disabled={bipando || !podeBipar}
+                          />
+                        </div>
 
-                      <button
-                        type="submit"
-                        className="separacao-btn-bipar"
-                        disabled={!codigoBarras.trim() || bipando || !podeBipar}
-                        title={!podeBipar ? 'Sem permissão para bipar' : undefined}
-                      >
-                        {bipando ? 'Gravando...' : 'Conferir Bip'}
-                      </button>
-                    </form>
-                  </div>
+                        <button
+                          type="submit"
+                          className="separacao-btn-bipar"
+                          disabled={!codigoBarras.trim() || bipando || !podeBipar}
+                          title={!podeBipar ? 'Sem permissão para bipar' : undefined}
+                        >
+                          {bipando ? 'Gravando...' : 'Conferir Bip'}
+                        </button>
+                      </form>
+                    </div>
+                  )}
                 </div>
 
                 {/* Seletor de Pedido caso modo 'Por Pedido' esteja ativo */}
@@ -1624,32 +1646,6 @@ export function SeparacaoPage() {
                               title="Próximo Item"
                             >
                               Próximo →
-                            </button>
-                            <button
-                              type="button"
-                              className="separacao-rota-btn-nav"
-                              style={{ background: '#fef3c7', color: '#92400e', borderColor: '#fde68a' }}
-                              onClick={() => {
-                                const proxIdx = itensConsolidados.findIndex(
-                                  (c, idx) =>
-                                    idx > itemAtualRotaIndex &&
-                                    c.qtdSeparadaTotal < c.qtdEsperadaTotal &&
-                                    c.statusConsolidado !== 'CORTADO_DEFINITIVO'
-                                );
-                                if (proxIdx !== -1) {
-                                  tentarAvancarItem(proxIdx);
-                                } else {
-                                  const primeiroPendente = itensConsolidados.findIndex(
-                                    (c) =>
-                                      c.qtdSeparadaTotal < c.qtdEsperadaTotal &&
-                                      c.statusConsolidado !== 'CORTADO_DEFINITIVO'
-                                  );
-                                  if (primeiroPendente !== -1) tentarAvancarItem(primeiroPendente);
-                                }
-                              }}
-                              title="Pular para o próximo pendente da rota"
-                            >
-                              ⏭️ Pular Pendente
                             </button>
                           </div>
                         </div>
@@ -1860,7 +1856,7 @@ export function SeparacaoPage() {
                           </div>
 
                           <div className="separacao-rota-placar-acoes">
-                            {itemAtualRota.qtdSeparadaTotal > 0 && (
+                            {sessaoAtiva.status !== 'FINALIZADA' && itemAtualRota.qtdSeparadaTotal > 0 && (
                               <button
                                 type="button"
                                 className="separacao-rota-btn-estornar"
@@ -1871,7 +1867,8 @@ export function SeparacaoPage() {
                               </button>
                             )}
 
-                            {itemAtualRota.qtdSeparadaTotal < itemAtualRota.qtdEsperadaTotal &&
+                            {sessaoAtiva.status !== 'FINALIZADA' &&
+                              itemAtualRota.qtdSeparadaTotal < itemAtualRota.qtdEsperadaTotal &&
                               itemAtualRota.statusConsolidado !== 'FALTA' &&
                               podeCortar && (
                                 <button
@@ -2569,65 +2566,6 @@ export function SeparacaoPage() {
                       disabled={carregando || solicitandoReabastecimento}
                     >
                       Confirmar Finalização
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ═══ MODAL DE HISTÓRICO DE BIPAGENS ═══ */}
-            {modalBipagensAberto && (
-              <div className="separacao-modal-backdrop">
-                <div className="separacao-modal-box" style={{ maxWidth: 650 }}>
-                  <h2 className="separacao-modal-title">Histórico de Bipagens da Carga</h2>
-
-                  {bipagens.length === 0 ? (
-                    <p style={{ color: '#64748b' }}>Nenhuma bipagem registrada até o momento.</p>
-                  ) : (
-                    <div style={{ maxHeight: 350, overflowY: 'auto' }}>
-                      <table className="separacao-table">
-                        <thead>
-                          <tr>
-                            <th>Hora</th>
-                            <th>Produto</th>
-                            <th>Qtd</th>
-                            <th>Barras</th>
-                            <th>Operador</th>
-                            <th>Ação</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {bipagens.map((b) => (
-                            <tr key={b.id}>
-                              <td style={{ fontSize: 12 }}>{new Date(b.timestamp).toLocaleTimeString()}</td>
-                              <td style={{ fontWeight: 600 }}>{b.codprod}</td>
-                              <td style={{ fontWeight: 700, color: '#16a34a' }}>+{b.quantidade}</td>
-                              <td style={{ fontSize: 12, fontFamily: 'monospace' }}>{b.codbarra}</td>
-                              <td style={{ fontSize: 12 }}>{b.usuario}</td>
-                              <td>
-                                <button
-                                  type="button"
-                                  className="separacao-btn"
-                                  style={{ padding: '4px 8px', fontSize: 11, background: '#fee2e2', color: '#dc2626' }}
-                                  onClick={() => handleEstornarBipagem(b.id)}
-                                >
-                                  Estornar
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-
-                  <div className="separacao-modal-footer">
-                    <button
-                      type="button"
-                      className="separacao-btn separacao-btn-secondary"
-                      onClick={() => setModalBipagensAberto(false)}
-                    >
-                      Fechar
                     </button>
                   </div>
                 </div>

@@ -1,0 +1,393 @@
+/* Painel de Operações Ativas em Tempo Real (Torre de Controle para Gestores) */
+
+.painel-operacoes-wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.painel-operacoes-btn-gatilho {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  color: #334155;
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.painel-operacoes-btn-gatilho:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.painel-operacoes-btn-gatilho.com-ativas {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.painel-operacoes-badge-contador {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.painel-operacoes-btn-gatilho.com-ativas .painel-operacoes-badge-contador {
+  background: #2563eb;
+  color: #ffffff;
+  animation: pulse-badge 2s infinite;
+}
+
+@keyframes pulse-badge {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+
+/* Modal / Dropdown Popover */
+.painel-operacoes-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 99998;
+  background: rgba(15, 23, 42, 0.35);
+  backdrop-filter: blur(2px);
+}
+
+.painel-operacoes-dropdown {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 380px;
+  max-width: 95vw;
+  max-height: 85vh;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 20px 35px -10px rgba(0, 0, 0, 0.2), 0 10px 20px -5px rgba(0, 0, 0, 0.1);
+  display: flex;
+  flex-direction: column;
+  z-index: 99999;
+  overflow: hidden;
+  animation: slide-down-popover 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes slide-down-popover {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.painel-operacoes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.painel-operacoes-titulo-bloco {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.painel-operacoes-titulo {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #ffffff;
+  margin: 0;
+}
+
+.painel-operacoes-subtitulo-badge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.15);
+  padding: 2px 8px;
+  border-radius: 9999px;
+  color: #e2e8f0;
+}
+
+.painel-operacoes-btn-fechar {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 1.1rem;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.painel-operacoes-btn-fechar:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.painel-operacoes-lista {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.painel-operacoes-vazio {
+  text-align: center;
+  padding: 32px 16px;
+  color: #64748b;
+  font-size: 0.88rem;
+}
+
+.painel-operacoes-vazio-icon {
+  font-size: 2.2rem;
+  margin-bottom: 8px;
+  opacity: 0.6;
+}
+
+/* Card Individual de Operação - Estilo 99 / Live Activity */
+.operacao-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.operacao-card:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.operacao-card.concluida {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.operacao-card-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.operacao-tag-modulo {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 6px;
+  letter-spacing: 0.5px;
+}
+
+.operacao-tag-modulo.separacao {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.operacao-tag-modulo.conferencia {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+.operacao-tag-modulo.saida {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.operacao-badge-ritmo {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.operacao-badge-ritmo.rapido {
+  background: #fef08a;
+  color: #854d0e;
+}
+
+.operacao-badge-ritmo.normal {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.operacao-badge-ritmo.concluido {
+  background: #86efac;
+  color: #14532d;
+}
+
+.operacao-badge-ritmo.pausada {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.operacao-card.pausada {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.operacao-card-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.operacao-card-documento {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.operacao-card-operador {
+  font-size: 0.8rem;
+  color: #475569;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.operacao-card-percentual {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+/* Barra de Progresso Segmentada (Inspirada no modelo 99) */
+.operacao-barra-segmentada {
+  display: flex;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.operacao-barra-step {
+  flex: 1;
+  height: 6px;
+  background: #e2e8f0;
+  border-radius: 9999px;
+  transition: background 0.3s ease;
+}
+
+.operacao-barra-step.ativo {
+  background: #f59e0b;
+}
+
+.operacao-card.concluida .operacao-barra-step.ativo {
+  background: #10b981;
+}
+
+/* Linha de Métricas de Tempo */
+.operacao-card-metricas {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.74rem;
+  color: #64748b;
+  padding-top: 4px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.operacao-card-rodape {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.operacao-btn-acompanhar {
+  background: #0f172a;
+  color: #ffffff;
+  border: none;
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.operacao-card-topo-direita {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.operacao-card-btn-fechar-discreto {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  font-size: 0.82rem;
+  line-height: 1;
+  padding: 3px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.operacao-card-btn-fechar-discreto:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.operacao-btn-dispensar-discreto {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.operacao-btn-dispensar-discreto:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+  border-color: #94a3b8;
+}
+
+.operacao-btn-acompanhar:hover {
+  background: #334155;
+}

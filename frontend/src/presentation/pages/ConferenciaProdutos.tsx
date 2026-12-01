@@ -12,6 +12,7 @@ import { limparMensagemErro } from '../utils/erro';
 import { offlineQueue } from '../../infrastructure/offline/offlineQueue';
 import { getProdutoImagemUrl } from '../../infrastructure/api/httpClient';
 import { ProdutoImagem } from '../components/common/ProdutoImagem';
+import { notificacaoService } from '../../application/services/NotificacaoService';
 import './ConferenciaProdutos.css';
 
 function formatarDataHora(val?: string | null): string {
@@ -65,7 +66,8 @@ export function ConferenciaProdutosPage() {
   const [conferindo, setConferindo] = useState(false);
   const [showFinalizarModal, setShowFinalizarModal] = useState(false);
   const [showDivergenciaModal, setShowDivergenciaModal] = useState(false);
-  const [qtdVolumes, setQtdVolumes] = useState('1');
+  const [qtdVolumes, setQtdVolumes] = useState('');
+  const [erroVolume, setErroVolume] = useState<string | null>(null);
   const [finalizando, setFinalizando] = useState(false);
   const [imagemAmpliada, setImagemAmpliada] = useState<string | null>(null);
   const [abaAtiva, setAbaAtiva] = useState<'pendentes' | 'conferidos'>('pendentes');
@@ -88,6 +90,29 @@ export function ConferenciaProdutosPage() {
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  const conferenciaRef = useRef<any>(null);
+  useEffect(() => {
+    conferenciaRef.current = conferencia;
+  }, [conferencia]);
+
+  // Ao sair da tela de conferência de saída, pausa a operação se não finalizada
+  useEffect(() => {
+    return () => {
+      const conf = conferenciaRef.current;
+      if (conf && conf.numConf && conf.status !== 'FINALIZADA') {
+        notificacaoService.pausarOperacao(`SAI-${conf.numConf}`, user?.nomeUsu);
+      }
+    };
+  }, [user]);
+
+  const handleVoltar = () => {
+    const conf = conferenciaRef.current;
+    if (conf && conf.numConf && conf.status !== 'FINALIZADA') {
+      notificacaoService.pausarOperacao(`SAI-${conf.numConf}`, user?.nomeUsu);
+    }
+    navigate('/conferencias');
+  };
 
   useEffect(() => {
     return offlineQueue.subscribe(() => {
@@ -141,6 +166,9 @@ export function ConferenciaProdutosPage() {
     for (const it of itens) snap[it.sequencia] = it.qtdConf;
     setSnapshotQtdConf(snap);
   }, [isRecontagem, itens]);
+
+  // Observação do pedido em destaque (vinda da API ou do estado de navegação da lista)
+  const obsPedido = conferencia?.obsPedido || (location.state as any)?.obsPedido || null;
 
   // Itens cujo qtdConf já foi zerado nesta sessão de recontagem. Na primeira
   // bipagem de um item "reconferir total" subtraímos o snapshot (qtdConf -
@@ -290,6 +318,22 @@ export function ConferenciaProdutosPage() {
     await executarConferencia();
   }
 
+  function handleAbrirModalFinalizar() {
+    setQtdVolumes('');
+    setErroVolume(null);
+    setShowFinalizarModal(true);
+  }
+
+  async function handleFinalizarComValidacao() {
+    const volNum = parseInt(qtdVolumes, 10);
+    if (!qtdVolumes.trim() || isNaN(volNum) || volNum <= 0) {
+      setErroVolume('⚠️ Digite o volume do pedido antes de finalizar.');
+      return;
+    }
+    setErroVolume(null);
+    await handleFinalizar();
+  }
+
   async function handleFinalizar() {
     setFinalizando(true);
     try {
@@ -378,7 +422,7 @@ export function ConferenciaProdutosPage() {
       <div className="conferencia-top-fixo">
       {/* Header */}
        <header className="page-header">
-        <Botao variant="ghost" size="sm" onClick={() => navigate('/conferencias')}>← Voltar</Botao>
+        <Botao variant="ghost" size="sm" onClick={handleVoltar}>← Voltar</Botao>
          <div className="header-info">
            <h1>Conferência #{conferencia?.numConf}</h1>
            <span className="nota-info">Pedido {conferencia?.numNota} — {conferencia?.parceiro}</span>
@@ -457,11 +501,19 @@ export function ConferenciaProdutosPage() {
               📄 Folha de Bipagem
             </Botao>
           )}
-          <Botao variant="success" size="sm" onClick={() => setShowFinalizarModal(true)} disabled={loading}>
+          <Botao variant="success" size="sm" onClick={handleAbrirModalFinalizar} disabled={loading}>
             Finalizar
           </Botao>
         </div>
       </header>
+
+      {/* Destaque em Vermelho da Observação do Pedido */}
+      {obsPedido && (
+        <div className="scanner-saida-obs-destaque-vermelho">
+          <span className="scanner-saida-obs-destaque-tag">⚠️ Observação do Pedido:</span>
+          <span className="scanner-saida-obs-destaque-texto">{obsPedido}</span>
+        </div>
+      )}
 
       {/* Scanner */}
       <Painel titulo="Conferir Produto">
@@ -870,16 +922,31 @@ export function ConferenciaProdutosPage() {
                 label="Quantidade de Volumes"
                 type="number"
                 value={qtdVolumes}
-                onChange={(e) => setQtdVolumes(e.target.value)}
-                min="0"
+                onChange={(e) => {
+                  setQtdVolumes(e.target.value);
+                  if (erroVolume) setErroVolume(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleFinalizarComValidacao();
+                  }
+                }}
+                min="1"
+                placeholder="Ex: 1"
                 autoFocus
               />
+              {erroVolume && (
+                <div className="scanner-saida-modal-volume-erro">
+                  {erroVolume}
+                </div>
+              )}
             </div>
             <div className="modal-actions">
               <Botao variant="secondary" size="md" onClick={() => setShowFinalizarModal(false)}>
                 Cancelar
               </Botao>
-              <Botao variant="success" size="md" onClick={handleFinalizar} loading={loading}>
+              <Botao variant="success" size="md" onClick={handleFinalizarComValidacao} loading={loading || finalizando}>
                 Confirmar
               </Botao>
             </div>

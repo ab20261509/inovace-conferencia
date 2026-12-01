@@ -734,6 +734,35 @@ body {
   font-style: italic;
 }
 
+/* Destaque em vermelho para observações na fila de conferência de saída */
+.card-obs-destaque-vermelho {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  background-color: #fef2f2;
+  border: 1.5px solid #ef4444;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: #991b1b;
+  box-sizing: border-box;
+}
+
+.card-obs-destaque-tag {
+  font-weight: 800;
+  color: #dc2626;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+
+.card-obs-destaque-texto {
+  font-weight: 600;
+  color: #b91c1c;
+  word-break: break-word;
+}
+
 .status-badge {
   font-size: 0.68rem;
   padding: 5px 12px;

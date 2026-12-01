@@ -23,6 +23,7 @@ import { podeVerCamposSensiveis } from '../../domain/permissions';
 import { offlineQueue } from '../../infrastructure/offline/offlineQueue';
 import { getProdutoImagemUrl } from '../../infrastructure/api/httpClient';
 import { ProdutoImagem } from '../components/common/ProdutoImagem';
+import { notificacaoService } from '../../application/services/NotificacaoService';
 import './ConferenciaEntradaPage.css';
 
 const recebimentoService = new RecebimentoApiService();
@@ -125,6 +126,28 @@ export function ConferenciaEntradaPage() {
   const nivelInicial = navState?.nivel;
 
   const [sessao, setSessao] = useState<SessaoConferenciaEntrada | null>(null);
+  const sessaoRef = useRef<SessaoConferenciaEntrada | null>(null);
+
+  useEffect(() => {
+    sessaoRef.current = sessao;
+  }, [sessao]);
+
+  useEffect(() => {
+    return () => {
+      const s = sessaoRef.current;
+      if (s && s.id && s.status !== 'Conferido' && s.status !== 'Enviado ao Sankhya') {
+        notificacaoService.pausarOperacao(`ENT-${s.id}`, user?.nomeUsu);
+      }
+    };
+  }, [user]);
+
+  const handleVoltar = () => {
+    const s = sessaoRef.current;
+    if (s && s.id && s.status !== 'Conferido' && s.status !== 'Enviado ao Sankhya') {
+      notificacaoService.pausarOperacao(`ENT-${s.id}`, user?.nomeUsu);
+    }
+    navigate('/recebimento');
+  };
   const [itens, setItens] = useState<ItemNotaEntrada[]>([]);
   const [bipagens, setBipagens] = useState<BipagemEntrada[]>([]);
   const [loading, setLoading] = useState(true);
@@ -2113,7 +2136,7 @@ export function ConferenciaEntradaPage() {
               </span>
             </div>
             <div className="conferencia-topo-compacto">
-              <Botao variant="ghost" size="sm" onClick={() => navigate('/recebimento')} className="mini-btn-voltar">
+              <Botao variant="ghost" size="sm" onClick={handleVoltar} className="mini-btn-voltar">
                 ←
               </Botao>
               <form onSubmit={handleBipar} className="scanner-mini-form">
@@ -2160,7 +2183,7 @@ export function ConferenciaEntradaPage() {
                 <Botao
                   variant="ghost"
                   size="sm"
-                  onClick={() => navigate('/recebimento')}
+                  onClick={handleVoltar}
                   className="header-btn-voltar"
                 >
                   ← Voltar

@@ -122,6 +122,65 @@
   text-transform: uppercase;
 }
 
+/* ─── Abas de Status de Carga (Pendentes x Finalizadas) ─── */
+.separacao-abas-status-cargas {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  background: #f1f5f9;
+  padding: 4px;
+  border-radius: 12px;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.separacao-aba-status-btn {
+  background: transparent;
+  border: none;
+  color: #64748b;
+  font-size: 13.5px;
+  font-weight: 700;
+  padding: 8px 16px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.separacao-aba-status-btn:hover {
+  color: #0f172a;
+}
+
+.separacao-aba-status-btn.ativo {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* Banner de Carga Finalizada (Modo Somente Leitura) */
+.separacao-modo-somente-leitura {
+  background: #f8fafc !important;
+  border: 1px dashed #cbd5e1 !important;
+  box-shadow: none !important;
+}
+
+.separacao-banner-leitura-conteudo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 12px;
+}
+
+.separacao-banner-leitura-icone {
+  font-size: 1.8rem;
+  line-height: 1;
+}
+
 /* ─── Busca de Carga (Tela 1: Normal Inline Flow) ─── */
 .separacao-busca-carga-card {
   background: #ffffff;

@@ -14,6 +14,10 @@ import { HubPage } from '../pages/Hub/HubPage';
 import { PrivateRoute } from './PrivateRoute';
 
 import { useAuth } from '../../application/contexts/AuthContext';
+import { NotificacaoProvider } from '../../application/contexts/NotificacaoContext';
+import { BannerNotificacao } from '../components/BannerNotificacao/BannerNotificacao';
+import { VerificadorAtualizacaoApp } from '../components/ModalAtualizacaoApp/VerificadorAtualizacaoApp';
+
 
 function RotaInicialRedirect() {
   const { isAuthenticated, temPermissao, loadingPermissoes, permissoes } = useAuth();
@@ -41,7 +45,10 @@ function RotaInicialRedirect() {
 export function AppRoutes() {
   return (
     <BrowserRouter>
-      <Routes>
+      <NotificacaoProvider>
+        <BannerNotificacao />
+        <VerificadorAtualizacaoApp />
+        <Routes>
         <Route path="/" element={<RotaInicialRedirect />} />
         <Route path="/login" element={<LoginPage />} />
 
@@ -168,6 +175,7 @@ export function AppRoutes() {
         {/* Fallback Inteligente */}
         <Route path="*" element={<RotaInicialRedirect />} />
       </Routes>
-    </BrowserRouter>
+    </NotificacaoProvider>
+  </BrowserRouter>
   );
 }

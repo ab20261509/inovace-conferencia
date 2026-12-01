@@ -7,3 +7,7 @@ export { Painel } from './Painel/Painel';
 export { ModalCameraScanner } from './ModalCameraScanner/ModalCameraScanner';
 export { AppDrawer, AppHeader, AppLayout } from './AppLayout';
 export { ModalFolhaBipagem } from './ModalFolhaBipagem/ModalFolhaBipagem';
+export { ModalAtualizacaoApp } from './ModalAtualizacaoApp/ModalAtualizacaoApp';
+export { VerificadorAtualizacaoApp } from './ModalAtualizacaoApp/VerificadorAtualizacaoApp';
+
+

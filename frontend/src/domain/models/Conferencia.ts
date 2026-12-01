@@ -48,6 +48,7 @@ export interface ConferenciaIniciada {
   vendedor: string;
   parceiro: string;
   statusSeparacao?: 'SEPARADO' | 'EM_ANDAMENTO' | 'PENDENTE' | null;
+  obsPedido?: string | null;
   /** 'S' quando o Sankhya identificou início de recontagem */
   isRecontagem?: string;
   /** Tipo de contagem retornado pelo Sankhya */

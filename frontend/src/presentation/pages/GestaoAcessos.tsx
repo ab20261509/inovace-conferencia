@@ -3,6 +3,7 @@ import { useAuth } from '../../application/contexts/AuthContext';
 import { AcessosApiService } from '../../infrastructure/api/AcessosApiService';
 import { ConfiguracaoTelasApiService } from '../../infrastructure/api/ConfiguracaoTelasApiService';
 import { ConfiguracaoSistemaApiService } from '../../infrastructure/api/ConfiguracaoSistemaApiService';
+import { appUpdateService, ArquivoApkItem, StatusCompilacaoApk } from '../../application/services/AppUpdateService';
 import { UsuarioAcessoInfo, ModulosUsuario } from '../../domain/models/Auth';
 import { CatalogoTela, CamposSensiveisConfig } from '../../domain/models/ConfiguracaoTela';
 import { AppLayout, AppHeader, Campo, Container } from '../components';
@@ -70,13 +71,72 @@ export function GestaoAcessosPage() {
   const [loadingParametros, setLoadingParametros] = useState<boolean>(false);
   const [salvandoParametro, setSalvandoParametro] = useState<boolean>(false);
   const [salvandoShelfLife, setSalvandoShelfLife] = useState<boolean>(false);
-  const [descricoesAbertas, setDescricoesAbertas] = useState<{ n1: boolean; n2: boolean; shelfLife: boolean }>({
+  const [descricoesAbertas, setDescricoesAbertas] = useState<{ n1: boolean; n2: boolean; shelfLife: boolean; versaoApp: boolean }>({
     n1: false,
     n2: false,
     shelfLife: false,
+    versaoApp: false,
   });
 
-  const toggleDescricao = (nivel: 'n1' | 'n2' | 'shelfLife') => {
+  // Parâmetros de Versão do App Android (Google Drive / Nuvem)
+  const [configVersaoApp, setConfigVersaoApp] = useState<{
+    versaoNome: string;
+    versaoCodigo: number;
+    urlDownload: string;
+    obrigatoria: boolean;
+    notas: string;
+    liberada: boolean;
+  }>({
+    versaoNome: '1.0',
+    versaoCodigo: 1,
+    urlDownload: '',
+    obrigatoria: false,
+    notas: '',
+    liberada: false,
+  });
+
+  // Guarda os dados da versão anterior / vigente salva no servidor como referência
+  const [versaoSalvaServidor, setVersaoSalvaServidor] = useState<{
+    versaoNome: string;
+    versaoCodigo: number;
+    urlDownload: string;
+    liberada: boolean;
+  }>({
+    versaoNome: '1.0',
+    versaoCodigo: 1,
+    urlDownload: '',
+    liberada: false,
+  });
+  const [salvandoVersaoApp, setSalvandoVersaoApp] = useState<boolean>(false);
+  const [arquivosApk, setArquivosApk] = useState<ArquivoApkItem[]>([]);
+  const [carregandoArquivosApk, setCarregandoArquivosApk] = useState<boolean>(false);
+  const [uploadingApk, setUploadingApk] = useState<boolean>(false);
+  const [progressoUpload, setProgressoUpload] = useState<number>(0);
+  const [caminhoPastaBusca, setCaminhoPastaBusca] = useState<string>(() => {
+    try {
+      return localStorage.getItem('CONFERCHECK_LAST_APK_IMPORT_PATH') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [versoesPorArquivo, setVersoesPorArquivo] = useState<Record<string, {
+    versaoNome: string;
+    versaoCodigo: number;
+    obrigatoria: boolean;
+    notas: string;
+  }>>({});
+  const [mostrarNotasModal, setMostrarNotasModal] = useState<boolean>(false);
+  const [escaneandoPasta, setEscaneandoPasta] = useState<boolean>(false);
+  const [feedbackVersaoLocal, setFeedbackVersaoLocal] = useState<{ tipo: 'sucesso' | 'erro' | 'aviso'; texto: string } | null>(null);
+
+  // Estados da Compilação de Novo APK
+  const [modalCompilacaoAberto, setModalCompilacaoAberto] = useState<boolean>(false);
+  const [compilacaoVersaoNome, setCompilacaoVersaoNome] = useState<string>('2.2');
+  const [compilacaoVersaoCodigo, setCompilacaoVersaoCodigo] = useState<number>(3);
+  const [statusCompilacao, setStatusCompilacao] = useState<StatusCompilacaoApk | null>(null);
+  const [compilandoProcesso, setCompilandoProcesso] = useState<boolean>(false);
+
+  const toggleDescricao = (nivel: 'n1' | 'n2' | 'shelfLife' | 'versaoApp') => {
     setDescricoesAbertas((prev) => ({
       ...prev,
       [nivel]: !prev[nivel],
@@ -172,6 +232,40 @@ export function GestaoAcessosPage() {
             if (!isNaN(n) && n > 0) {
               setParamShelfLifeDias(n);
             }
+          }
+
+          // Carregar configuração de atualização do app Android
+          try {
+            const versaoConfig = await appUpdateService.obterConfiguracaoVersao();
+            if (!cancelado && versaoConfig) {
+              const dadosVersao = {
+                versaoNome: versaoConfig.versaoNome || '1.0',
+                versaoCodigo: versaoConfig.versaoCodigo || 1,
+                urlDownload: versaoConfig.urlDownload || '',
+                obrigatoria: !!versaoConfig.obrigatoria,
+                notas: versaoConfig.notas || '',
+                liberada: !!versaoConfig.liberada,
+              };
+              setConfigVersaoApp(dadosVersao);
+              setVersaoSalvaServidor({
+                versaoNome: dadosVersao.versaoNome,
+                versaoCodigo: dadosVersao.versaoCodigo,
+                urlDownload: dadosVersao.urlDownload,
+                liberada: dadosVersao.liberada,
+              });
+            }
+          } catch (errVersao) {
+            console.warn('Erro ao carregar versão do app Android:', errVersao);
+          }
+
+          // Carregar lista de arquivos APKs importados
+          try {
+            const arquivos = await appUpdateService.listarArquivosServidor();
+            if (!cancelado) {
+              setArquivosApk(arquivos);
+            }
+          } catch (errArq) {
+            console.warn('Erro ao carregar arquivos APK:', errArq);
           }
         }
       } catch (err: any) {
@@ -302,6 +396,375 @@ export function GestaoAcessosPage() {
     }
   }
 
+  async function handleSalvarConfigVersao(novaLiberada?: boolean) {
+    setSalvandoVersaoApp(true);
+    setFeedback(null);
+    setFeedbackVersaoLocal(null);
+
+    try {
+      const payload = {
+        ...configVersaoApp,
+        liberada: novaLiberada !== undefined ? novaLiberada : configVersaoApp.liberada,
+      };
+
+      await appUpdateService.salvarConfiguracaoVersao(payload);
+      setConfigVersaoApp(payload);
+      setVersaoSalvaServidor({
+        versaoNome: payload.versaoNome || '1.0',
+        versaoCodigo: payload.versaoCodigo || 1,
+        urlDownload: payload.urlDownload || '',
+        liberada: !!payload.liberada,
+      });
+
+      const msg = novaLiberada !== undefined
+        ? (novaLiberada ? '🚀 Atualização do app Android LIBERADA com sucesso para os coletores!' : '⏸️ Atualização do app Android PAUSADA.')
+        : '💾 Configurações de versão do aplicativo salvas com sucesso!';
+
+      setFeedback({ tipo: 'sucesso', texto: msg });
+      setFeedbackVersaoLocal({ tipo: 'sucesso', texto: msg });
+
+      setTimeout(() => {
+        setFeedback((prev) => (prev?.tipo === 'sucesso' ? null : prev));
+        setFeedbackVersaoLocal((prev) => (prev?.tipo === 'sucesso' ? null : prev));
+      }, 5000);
+    } catch (err: any) {
+      console.error('Erro ao salvar versão do app:', err);
+      const msgErro = err?.response?.data?.error || err?.message || 'Erro ao salvar configuração da versão do app.';
+      setFeedback({ tipo: 'erro', texto: msgErro });
+      setFeedbackVersaoLocal({ tipo: 'erro', texto: msgErro });
+    } finally {
+      setSalvandoVersaoApp(false);
+    }
+  }
+
+  async function handleBuscarEmPasta() {
+    if (!caminhoPastaBusca.trim()) {
+      setFeedbackVersaoLocal({
+        tipo: 'erro',
+        texto: 'Por favor, informe o caminho de uma pasta local (ex: C:\\...\\debug) ou link para buscar.',
+      });
+      return;
+    }
+
+    try {
+      localStorage.setItem('CONFERCHECK_LAST_APK_IMPORT_PATH', caminhoPastaBusca.trim());
+    } catch {}
+
+    setEscaneandoPasta(true);
+    setFeedbackVersaoLocal(null);
+
+    try {
+      const res = await appUpdateService.escanearPasta(caminhoPastaBusca.trim());
+      setFeedbackVersaoLocal({
+        tipo: 'sucesso',
+        texto: `${res.mensagem} Revise o número da versão ao lado do arquivo e clique em "Ativar e Liberar".`,
+      });
+      setArquivosApk(res.arquivos || []);
+    } catch (err: any) {
+      console.error('Erro ao buscar arquivos na pasta:', err);
+      setFeedbackVersaoLocal({
+        tipo: 'erro',
+        texto: err?.message || 'Falha ao buscar arquivos na pasta informada.',
+      });
+    } finally {
+      setEscaneandoPasta(false);
+    }
+  }
+
+  function getDadosLinha(arq: ArquivoApkItem) {
+    if (versoesPorArquivo[arq.nomeArquivo]) {
+      return versoesPorArquivo[arq.nomeArquivo];
+    }
+
+    const ehAtivo =
+      configVersaoApp.urlDownload?.includes(encodeURIComponent(arq.nomeArquivo)) ||
+      configVersaoApp.urlDownload?.endsWith(`/${arq.nomeArquivo}`);
+
+    if (ehAtivo) {
+      return {
+        versaoNome: configVersaoApp.versaoNome || versaoSalvaServidor.versaoNome || '1.0',
+        versaoCodigo: configVersaoApp.versaoCodigo || versaoSalvaServidor.versaoCodigo || 1,
+        obrigatoria: configVersaoApp.obrigatoria !== false,
+        notas: configVersaoApp.notas || '',
+      };
+    }
+
+    let vNome = arq.versaoNomeDetectada || versaoSalvaServidor.versaoNome || '1.0';
+    let vCod = arq.versaoCodigoDetectado || (versaoSalvaServidor.versaoCodigo || 1) + 1;
+
+    if (!arq.versaoNomeDetectada) {
+      const matchV = arq.nomeArquivo.match(/v?(\d+\.\d+(\.\d+)?)/i);
+      if (matchV) vNome = matchV[1];
+    }
+
+    if (!arq.versaoCodigoDetectado) {
+      const matchB = arq.nomeArquivo.match(/[-_]b(\d+)/i) || arq.nomeArquivo.match(/code[_-]?(\d+)/i);
+      if (matchB) {
+        const n = parseInt(matchB[1], 10);
+        if (!isNaN(n) && n > 0) vCod = n;
+      }
+    }
+
+    return {
+      versaoNome: vNome,
+      versaoCodigo: vCod,
+      obrigatoria: true,
+      notas: configVersaoApp.notas || '',
+    };
+  }
+
+  function atualizarLinhaVersao(
+    nomeArquivo: string,
+    patch: Partial<{ versaoNome: string; versaoCodigo: number; obrigatoria: boolean; notas: string }>
+  ) {
+    setVersoesPorArquivo((prev) => {
+      const atual =
+        prev[nomeArquivo] ||
+        getDadosLinha(
+          arquivosApk.find((a) => a.nomeArquivo === nomeArquivo) || {
+            nomeArquivo,
+            urlDownload: '',
+            tamanhoBytes: 0,
+            tamanhoFormatado: '',
+            dataImportacao: '',
+            ativo: false,
+          }
+        );
+      return {
+        ...prev,
+        [nomeArquivo]: { ...atual, ...patch },
+      };
+    });
+  }
+
+  async function handleAtivarESalvarLinha(arq: ArquivoApkItem) {
+    const dados = getDadosLinha(arq);
+    setSalvandoVersaoApp(true);
+    setFeedback(null);
+    setFeedbackVersaoLocal(null);
+
+    try {
+      const payload = {
+        ...configVersaoApp,
+        urlDownload: arq.urlDownload,
+        versaoNome: (dados.versaoNome || '1.0').trim(),
+        versaoCodigo: Number(dados.versaoCodigo) || 1,
+        obrigatoria: dados.obrigatoria !== false,
+        notas: dados.notas || '',
+        liberada: true,
+      };
+
+      const salva = await appUpdateService.salvarConfiguracaoVersao(payload);
+      setConfigVersaoApp(salva);
+      setVersaoSalvaServidor({
+        versaoNome: salva.versaoNome,
+        versaoCodigo: salva.versaoCodigo,
+        urlDownload: salva.urlDownload,
+        liberada: !!salva.liberada,
+      });
+
+      const msg = `🚀 Arquivo "${arq.nomeArquivo}" ATIVADO com Versão ${salva.versaoNome} (Código ${salva.versaoCodigo}) e LIBERADO para os coletores Android!`;
+      setFeedback({ tipo: 'sucesso', texto: msg });
+      setFeedbackVersaoLocal({ tipo: 'sucesso', texto: msg });
+
+      await recarregarArquivosApk();
+
+      setTimeout(() => {
+        setFeedback((prev) => (prev?.tipo === 'sucesso' ? null : prev));
+        setFeedbackVersaoLocal((prev) => (prev?.tipo === 'sucesso' ? null : prev));
+      }, 5000);
+    } catch (err: any) {
+      console.error('Erro ao ativar versão:', err);
+      const msgErro = err?.response?.data?.error || err?.message || 'Falha ao ativar e salvar versão.';
+      setFeedback({ tipo: 'erro', texto: msgErro });
+      setFeedbackVersaoLocal({ tipo: 'erro', texto: msgErro });
+    } finally {
+      setSalvandoVersaoApp(false);
+    }
+  }
+
+  async function recarregarArquivosApk() {
+    setCarregandoArquivosApk(true);
+    try {
+      const lista = await appUpdateService.listarArquivosServidor();
+      setArquivosApk(lista);
+    } catch (err) {
+      console.warn('Erro ao carregar lista de arquivos APK:', err);
+    } finally {
+      setCarregandoArquivosApk(false);
+    }
+  }
+
+  async function handleUploadApk(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.apk')) {
+      setFeedback({ tipo: 'erro', texto: 'Apenas arquivos com extensão .apk são aceitos.' });
+      return;
+    }
+
+    setUploadingApk(true);
+    setProgressoUpload(0);
+    setFeedback(null);
+
+    try {
+      await appUpdateService.uploadApk(file, (p) => setProgressoUpload(p));
+      setFeedback({
+        tipo: 'sucesso',
+        texto: `Arquivo "${file.name}" importado com sucesso na pasta do servidor! Clique em "Ativar esta Versão" na tabela abaixo quando desejar selecioná-lo.`,
+      });
+      await recarregarArquivosApk();
+    } catch (err: any) {
+      console.error('Erro no upload do APK:', err);
+      setFeedback({
+        tipo: 'erro',
+        texto: err?.message || 'Falha ao enviar arquivo APK para o servidor.',
+      });
+    } finally {
+      setUploadingApk(false);
+      event.target.value = '';
+      setTimeout(() => {
+        setFeedback((prev) => (prev?.tipo === 'sucesso' ? null : prev));
+      }, 7000);
+    }
+  }
+
+  function abrirModalCompilacao() {
+    let maiorCodigo = versaoSalvaServidor.versaoCodigo || 1;
+    arquivosApk.forEach((a) => {
+      const matchB = a.nomeArquivo.match(/[-_]b(\d+)/i) || a.nomeArquivo.match(/code[_-]?(\d+)/i);
+      if (matchB) {
+        const n = parseInt(matchB[1], 10);
+        if (n > maiorCodigo) maiorCodigo = n;
+      }
+      if (a.versaoCodigoDetectado && a.versaoCodigoDetectado > maiorCodigo) {
+        maiorCodigo = a.versaoCodigoDetectado;
+      }
+    });
+
+    const proximoCodigo = maiorCodigo + 1;
+    let proximoNome = versaoSalvaServidor.versaoNome || '2.1';
+    const partesNome = proximoNome.split('.');
+    if (partesNome.length >= 2 && !isNaN(Number(partesNome[partesNome.length - 1]))) {
+      partesNome[partesNome.length - 1] = String(Number(partesNome[partesNome.length - 1]) + 1);
+      proximoNome = partesNome.join('.');
+    } else {
+      proximoNome = `${proximoNome}.1`;
+    }
+
+    setCompilacaoVersaoCodigo(proximoCodigo);
+    setCompilacaoVersaoNome(proximoNome);
+    setStatusCompilacao(null);
+    setCompilandoProcesso(false);
+    setModalCompilacaoAberto(true);
+  }
+
+  async function handleIniciarCompilacao() {
+    try {
+      setCompilandoProcesso(true);
+      await appUpdateService.iniciarCompilacaoApk(compilacaoVersaoNome, compilacaoVersaoCodigo);
+
+      const timer = setInterval(async () => {
+        try {
+          const st = await appUpdateService.obterStatusCompilacaoApk();
+          setStatusCompilacao(st);
+
+          if (!st.emAndamento) {
+            clearInterval(timer);
+            setCompilandoProcesso(false);
+            if (st.sucesso) {
+              setFeedbackVersaoLocal({
+                tipo: 'sucesso',
+                texto: `Novo APK (${st.arquivoGerado}) compilado com sucesso com a versão carimbada! Já está disponível na tabela para ativação.`,
+              });
+              await recarregarArquivosApk();
+            } else if (st.erro) {
+              setFeedbackVersaoLocal({
+                tipo: 'erro',
+                texto: `Erro ao compilar APK: ${st.erro}`,
+              });
+            }
+          }
+        } catch (err) {
+          console.warn('[CompilacaoApk] Erro ao consultar status:', err);
+        }
+      }, 1500);
+    } catch (err: any) {
+      setCompilandoProcesso(false);
+      setFeedbackVersaoLocal({
+        tipo: 'erro',
+        texto: err.response?.data?.error || err.message || 'Erro ao iniciar compilação.',
+      });
+    }
+  }
+
+  function handleAtivarArquivo(item: ArquivoApkItem) {
+    let versaoSugerida = configVersaoApp.versaoNome;
+    let codigoSugerido = configVersaoApp.versaoCodigo;
+
+    const matchVersao = item.nomeArquivo.match(/v?(\d+\.\d+(\.\d+)?)/i);
+    if (matchVersao) {
+      versaoSugerida = matchVersao[1];
+    }
+    const matchCodigo = item.nomeArquivo.match(/code[_-]?(\d+)|v?(\d+)\.apk/i);
+    if (matchCodigo) {
+      const num = parseInt(matchCodigo[1] || matchCodigo[2], 10);
+      if (!isNaN(num) && num > 0) {
+        codigoSugerido = num;
+      }
+    }
+
+    setConfigVersaoApp((prev) => ({
+      ...prev,
+      urlDownload: item.urlDownload,
+      versaoNome: versaoSugerida,
+      versaoCodigo: codigoSugerido,
+    }));
+
+    setFeedback({
+      tipo: 'sucesso',
+      texto: `Arquivo "${item.nomeArquivo}" ativado no formulário! Revise a versão e clique em "Salvar" ou "Liberar Atualização".`,
+    });
+
+    setTimeout(() => {
+      setFeedback((prev) => (prev?.tipo === 'sucesso' ? null : prev));
+    }, 4500);
+  }
+
+  async function handleExcluirArquivo(item: ArquivoApkItem) {
+    if (!window.confirm(`Deseja realmente remover o arquivo "${item.nomeArquivo}" do servidor?`)) {
+      return;
+    }
+
+    try {
+      await appUpdateService.excluirArquivo(item.nomeArquivo);
+      setFeedback({
+        tipo: 'sucesso',
+        texto: `Arquivo "${item.nomeArquivo}" removido do servidor.`,
+      });
+      await recarregarArquivosApk();
+    } catch (err: any) {
+      setFeedback({
+        tipo: 'erro',
+        texto: err?.message || 'Falha ao remover arquivo.',
+      });
+    }
+  }
+
+  function handleDownloadApk(item: ArquivoApkItem) {
+    const urlDownload = item.urlDownload.startsWith('http')
+      ? item.urlDownload
+      : `${window.location.origin}${item.urlDownload}`;
+
+    const link = document.createElement('a');
+    link.href = urlDownload;
+    link.setAttribute('download', item.nomeArquivo);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
   const usuariosFiltrados = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     if (!termo) return usuarios;
@@ -388,6 +851,7 @@ export function GestaoAcessosPage() {
         conferencia_saida: true,
         conferencia_entrada: true,
         separacao: true,
+        separacao_ver_finalizadas: false,
         enderecamento: true,
         enderecamento_visualizar: true,
         enderecamento_cadastrar: true,
@@ -411,6 +875,7 @@ export function GestaoAcessosPage() {
         conferencia_saida: true,
         conferencia_entrada: true,
         separacao: true,
+        separacao_ver_finalizadas: true,
         enderecamento: true,
         enderecamento_visualizar: true,
         enderecamento_manipular: true,
@@ -435,6 +900,7 @@ export function GestaoAcessosPage() {
         conferencia_saida: true,
         conferencia_entrada: true,
         separacao: true,
+        separacao_ver_finalizadas: true,
         enderecamento: true,
         enderecamento_visualizar: true,
         enderecamento_manipular: true,
@@ -459,6 +925,7 @@ export function GestaoAcessosPage() {
         conferencia_saida: false,
         conferencia_entrada: false,
         separacao: false,
+        separacao_ver_finalizadas: false,
         gestao_recebimento: false,
         gestao_recebimento_aba_divergencias: false,
         gestao_recebimento_aba_envio_sankhya: false,
@@ -1287,10 +1754,674 @@ export function GestaoAcessosPage() {
                         </div>
                       )}
                     </div>
+
+                    {/* CARD 4: ATUALIZAÇÃO DO APLICATIVO ANDROID (GOOGLE DRIVE / NUVEM) */}
+                    <div className="gestao-parametro-card">
+                      <div className="gestao-parametro-header">
+                        <div className="gestao-parametro-info">
+                          <div className="gestao-parametro-titulo-row">
+                            <span className="gestao-parametro-icone">📱</span>
+                            <h4 className="gestao-parametro-titulo">
+                              Atualização do Aplicativo Android (Google Drive / Nuvem)
+                            </h4>
+                            <span className={`badge-parametro-status ${configVersaoApp.liberada ? 'ativo' : 'inativo'}`}>
+                              {configVersaoApp.liberada ? '✓ Atualização Liberada' : '⏸️ Atualização Pausada'}
+                            </span>
+                          </div>
+                          <p className="gestao-parametro-resumo-curto">
+                            Distribuição de novas versões para coletores e tablets Android via link do Google Drive com download e instalação in-app.
+                          </p>
+                          <button
+                            type="button"
+                            className="gestao-parametro-btn-toggle"
+                            onClick={() => toggleDescricao('versaoApp')}
+                            title={descricoesAbertas.versaoApp ? 'Ocultar detalhes' : 'Exibir detalhes da rotina'}
+                          >
+                            <span>{descricoesAbertas.versaoApp ? '▲ Ocultar detalhes da rotina' : 'ℹ️ Ver detalhes e instruções ▼'}</span>
+                          </button>
+                        </div>
+
+                        {/* Botão de Liberação / Pausa em Destaque */}
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleSalvarConfigVersao(!configVersaoApp.liberada)}
+                            disabled={salvandoVersaoApp || !configVersaoApp.urlDownload}
+                            style={{
+                              padding: '10px 18px',
+                              borderRadius: '10px',
+                              background: configVersaoApp.liberada ? '#ef4444' : '#10b981',
+                              color: '#ffffff',
+                              border: 'none',
+                              fontSize: '0.9rem',
+                              fontWeight: 700,
+                              cursor: salvandoVersaoApp || !configVersaoApp.urlDownload ? 'not-allowed' : 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '8px',
+                              boxShadow: configVersaoApp.liberada ? '0 2px 6px rgba(239, 68, 68, 0.3)' : '0 2px 6px rgba(16, 185, 129, 0.3)',
+                              transition: 'all 0.2s',
+                              opacity: !configVersaoApp.urlDownload ? 0.6 : 1,
+                            }}
+                            title={!configVersaoApp.urlDownload ? 'Informe a URL do arquivo APK antes de liberar' : ''}
+                          >
+                            {salvandoVersaoApp ? (
+                              '⏳ Processando...'
+                            ) : configVersaoApp.liberada ? (
+                              '⏸️ Pausar Atualização'
+                            ) : (
+                              '🚀 Liberar Atualização para Usuários Android'
+                            )}
+                          </button>
+                          <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                            {configVersaoApp.liberada ? 'Coletores receberão aviso ao abrir o app' : 'Nenhuma atualização será solicitada aos coletores'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Conteúdo Expansível: Detalhes, Compilação e Gestão de Arquivos APK */}
+                      {descricoesAbertas.versaoApp && (
+                        <div style={{ padding: '20px', background: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                          
+                          {/* SEÇÃO 1: IMPORTAÇÃO DE ARQUIVO APK & BUSCA EM PASTA LOCAL */}
+                        <div style={{ background: '#ffffff', borderRadius: '12px', padding: '16px 20px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                            <div>
+                              <h5 style={{ margin: '0 0 4px 0', fontSize: '0.95rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <span>📤</span> Importar Arquivo de Atualização (.apk)
+                              </h5>
+                              <p style={{ margin: 0, fontSize: '0.8rem', color: '#64748b' }}>
+                                Escolha o arquivo do seu computador ou informe a pasta onde o APK foi gerado no servidor.
+                              </p>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                              {/* Botão de Compilação com Nova Versão */}
+                              <button
+                                type="button"
+                                onClick={abrirModalCompilacao}
+                                disabled={compilandoProcesso}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '8px',
+                                  padding: '10px 18px',
+                                  background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
+                                  color: '#ffffff',
+                                  borderRadius: '8px',
+                                  fontSize: '0.88rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  border: 'none',
+                                  boxShadow: '0 2px 4px rgba(5, 150, 105, 0.25)',
+                                  transition: 'all 0.2s',
+                                }}
+                              >
+                                <span>🔨 Compilar Novo APK no Servidor</span>
+                              </button>
+
+                              {/* Botão de Selecionar Arquivo Direto */}
+                              <label
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '8px',
+                                  padding: '10px 18px',
+                                  background: '#2563eb',
+                                  color: '#ffffff',
+                                  borderRadius: '8px',
+                                  fontSize: '0.88rem',
+                                  fontWeight: 700,
+                                  cursor: uploadingApk ? 'wait' : 'pointer',
+                                  transition: 'all 0.2s',
+                                  boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)',
+                                  opacity: uploadingApk ? 0.7 : 1,
+                                }}
+                              >
+                                <span>{uploadingApk ? '⏳ Enviando...' : '📁 Escolher Arquivo do Computador'}</span>
+                                <input
+                                  type="file"
+                                  accept=".apk"
+                                  onChange={handleUploadApk}
+                                  disabled={uploadingApk}
+                                  style={{ display: 'none' }}
+                                />
+                              </label>
+                            </div>
+                          </div>
+
+                          {/* Campo de Busca em Pasta Local do Servidor */}
+                          <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                            <label style={{ fontSize: '0.82rem', fontWeight: 600, color: '#334155', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <span>🔍</span> Ou buscar diretamente em uma pasta do servidor / computador:
+                            </label>
+                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                              <input
+                                type="text"
+                                value={caminhoPastaBusca}
+                                onChange={(e) => setCaminhoPastaBusca(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') handleBuscarEmPasta();
+                                }}
+                                placeholder="Ex: C:\Users\inovace\Documents\Sankhya\frontend\android\app\build\outputs\apk\debug"
+                                disabled={escaneandoPasta}
+                                style={{
+                                  flex: 1,
+                                  minWidth: '260px',
+                                  padding: '8px 12px',
+                                  borderRadius: '6px',
+                                  border: '1px solid #cbd5e1',
+                                  fontSize: '0.85rem',
+                                  background: '#ffffff',
+                                }}
+                              />
+                              <button
+                                type="button"
+                                onClick={handleBuscarEmPasta}
+                                disabled={escaneandoPasta || !caminhoPastaBusca.trim()}
+                                style={{
+                                  padding: '8px 16px',
+                                  borderRadius: '6px',
+                                  background: '#0f172a',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  fontSize: '0.85rem',
+                                  fontWeight: 700,
+                                  cursor: escaneandoPasta || !caminhoPastaBusca.trim() ? 'not-allowed' : 'pointer',
+                                  opacity: escaneandoPasta || !caminhoPastaBusca.trim() ? 0.6 : 1,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '6px',
+                                }}
+                              >
+                                {escaneandoPasta ? '⏳ Buscando...' : '🔍 Buscar / Importar'}
+                              </button>
+                            </div>
+                            <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                              💡 Pode colar o caminho da pasta de compilação do Android ou o caminho direto de um arquivo .apk.
+                            </span>
+                          </div>
+
+                          {/* Barra de Progresso durante o Upload */}
+                          {uploadingApk && (
+                            <div style={{ marginTop: '4px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', fontWeight: 600, color: '#2563eb' }}>
+                                <span>Transferindo APK para o servidor...</span>
+                                <span>{progressoUpload}%</span>
+                              </div>
+                              <div style={{ width: '100%', height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
+                                <div
+                                  style={{
+                                    height: '100%',
+                                    width: `${progressoUpload}%`,
+                                    background: 'linear-gradient(90deg, #3b82f6 0%, #10b981 100%)',
+                                    transition: 'width 0.2s ease',
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* SEÇÃO 2: TABELA DE ARQUIVOS NA PASTA DO SERVIDOR & CONFIGURAÇÃO DIRETA */}
+                        <div style={{ background: '#ffffff', borderRadius: '12px', padding: '16px 20px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                          
+                          {/* Banner da Versão Vigente Ativa no Servidor */}
+                          <div
+                            style={{
+                              background: versaoSalvaServidor.liberada ? '#f0fdf4' : '#fefce8',
+                              border: versaoSalvaServidor.liberada ? '1px solid #bbf7d0' : '1px solid #fef08a',
+                              borderRadius: '10px',
+                              padding: '12px 16px',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              flexWrap: 'wrap',
+                              gap: '12px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                              <span style={{ fontSize: '1.4rem' }}>{versaoSalvaServidor.liberada ? '🟢' : '⏸️'}</span>
+                              <div>
+                                <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                                  Versão Vigente Distribuída para os Coletores:
+                                </div>
+                                <div style={{ fontSize: '1rem', fontWeight: 800, color: '#0f172a', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                  <span>Versão {versaoSalvaServidor.versaoNome}</span>
+                                  <span style={{ color: '#2563eb' }}>(Código Numérico: {versaoSalvaServidor.versaoCodigo})</span>
+                                  {configVersaoApp.obrigatoria !== false ? (
+                                    <span style={{ fontSize: '0.74rem', background: '#fee2e2', color: '#991b1b', padding: '2px 8px', borderRadius: '12px', fontWeight: 700 }}>
+                                      ⚠️ Obrigatória
+                                    </span>
+                                  ) : (
+                                    <span style={{ fontSize: '0.74rem', background: '#f1f5f9', color: '#475569', padding: '2px 8px', borderRadius: '12px', fontWeight: 600 }}>
+                                      ℹ️ Opcional
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                              <span
+                                style={{
+                                  fontSize: '0.78rem',
+                                  padding: '4px 10px',
+                                  borderRadius: '12px',
+                                  fontWeight: 700,
+                                  background: versaoSalvaServidor.liberada ? '#dcfce7' : '#fee2e2',
+                                  color: versaoSalvaServidor.liberada ? '#166534' : '#991b1b',
+                                }}
+                              >
+                                {versaoSalvaServidor.liberada ? '✓ Atualização Liberada para Coletores' : '⏸️ Atualização Pausada'}
+                              </span>
+
+                              <button
+                                type="button"
+                                onClick={() => handleSalvarConfigVersao(!versaoSalvaServidor.liberada)}
+                                disabled={salvandoVersaoApp}
+                                style={{
+                                  padding: '6px 14px',
+                                  borderRadius: '6px',
+                                  background: versaoSalvaServidor.liberada ? '#ef4444' : '#10b981',
+                                  color: '#ffffff',
+                                  border: 'none',
+                                  fontSize: '0.8rem',
+                                  fontWeight: 700,
+                                  cursor: salvandoVersaoApp ? 'wait' : 'pointer',
+                                }}
+                              >
+                                {versaoSalvaServidor.liberada ? '⏸️ Pausar Distribuição' : '▶️ Liberar Atualização'}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setMostrarNotasModal(!mostrarNotasModal)}
+                                style={{
+                                  padding: '6px 12px',
+                                  borderRadius: '6px',
+                                  background: '#f1f5f9',
+                                  color: '#334155',
+                                  border: '1px solid #cbd5e1',
+                                  fontSize: '0.8rem',
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                📝 Notas da Versão {mostrarNotasModal ? '▲' : '▼'}
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Seção Retrátil de Notas da Versão e Obrigatoriedade */}
+                          {mostrarNotasModal && (
+                            <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '8px', border: '1px solid #cbd5e1', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <input
+                                  type="checkbox"
+                                  id="chkObrigatoriaInline"
+                                  checked={configVersaoApp.obrigatoria}
+                                  onChange={(e) => setConfigVersaoApp((prev) => ({ ...prev, obrigatoria: e.target.checked }))}
+                                  style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                                />
+                                <label htmlFor="chkObrigatoriaInline" style={{ fontSize: '0.85rem', fontWeight: 600, color: '#1e293b', cursor: 'pointer' }}>
+                                  ⚠️ Atualização Obrigatória (bloqueia o uso do coletor até que o operador atualize)
+                                </label>
+                              </div>
+                              <div>
+                                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>
+                                  📝 O que há de novo / Notas de Atualização (exibido no coletor):
+                                </label>
+                                <textarea
+                                  rows={2}
+                                  value={configVersaoApp.notas}
+                                  onChange={(e) => setConfigVersaoApp((prev) => ({ ...prev, notas: e.target.value }))}
+                                  placeholder="Ex: - Correções e melhorias gerais"
+                                  style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.85rem', boxSizing: 'border-box' }}
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Cabeçalho da Lista */}
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginTop: '4px' }}>
+                            <div>
+                              <h5 style={{ margin: '0 0 2px 0', fontSize: '0.95rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <span>📁</span> Arquivos APK Importados no Servidor ({arquivosApk.length})
+                              </h5>
+                              <p style={{ margin: 0, fontSize: '0.8rem', color: '#64748b' }}>
+                                Ajuste os campos de versão ao lado do arquivo desejado e clique em <strong>Ativar e Liberar</strong>.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={recarregarArquivosApk}
+                              disabled={carregandoArquivosApk}
+                              style={{
+                                padding: '6px 12px',
+                                background: '#f8fafc',
+                                border: '1px solid #cbd5e1',
+                                borderRadius: '6px',
+                                fontSize: '0.8rem',
+                                color: '#475569',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                              }}
+                            >
+                              <span>{carregandoArquivosApk ? '⏳' : '🔄'}</span>
+                              <span>Atualizar Lista</span>
+                            </button>
+                          </div>
+
+                          {/* Tabela de Arquivos com Versão Direta */}
+                          {arquivosApk.length === 0 ? (
+                            <div style={{ padding: '24px', textAlign: 'center', background: '#f8fafc', borderRadius: '8px', border: '1px dashed #cbd5e1', color: '#64748b', fontSize: '0.88rem' }}>
+                              <span>📦 Nenhum arquivo APK importado no servidor ainda. Use o botão acima para enviar seu arquivo.</span>
+                            </div>
+                          ) : (
+                            <div style={{ overflowX: 'auto' }}>
+                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+                                <thead>
+                                  <tr style={{ borderBottom: '2px solid #e2e8f0', color: '#64748b', textAlign: 'left' }}>
+                                    <th style={{ padding: '10px 12px' }}>Arquivo APK & Importação</th>
+                                    <th style={{ padding: '10px 12px', width: '120px' }}>Nome da Versão</th>
+                                    <th style={{ padding: '10px 12px', width: '140px' }}>Código Numérico</th>
+                                    <th style={{ padding: '10px 12px', width: '140px', textAlign: 'center' }}>Obrigatória?</th>
+                                    <th style={{ padding: '10px 12px', textAlign: 'right' }}>Ação</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {arquivosApk.map((arq) => {
+                                    const ehAtivo =
+                                      configVersaoApp.urlDownload?.includes(encodeURIComponent(arq.nomeArquivo)) ||
+                                      configVersaoApp.urlDownload?.endsWith(`/${arq.nomeArquivo}`);
+                                    const dadosLinha = getDadosLinha(arq);
+                                    const dataFormatada = new Date(arq.dataImportacao).toLocaleString('pt-BR', {
+                                      day: '2-digit',
+                                      month: '2-digit',
+                                      year: 'numeric',
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                      second: '2-digit',
+                                    });
+
+                                    return (
+                                      <tr
+                                        key={arq.nomeArquivo}
+                                        style={{
+                                          borderBottom: '1px solid #f1f5f9',
+                                          background: ehAtivo ? '#f0fdf4' : 'transparent',
+                                          transition: 'background 0.15s',
+                                        }}
+                                      >
+                                        {/* Coluna 1: Arquivo e Info */}
+                                        <td style={{ padding: '12px', verticalAlign: 'middle' }}>
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                            <span style={{ fontSize: '1.4rem' }}>🤖</span>
+                                            <div>
+                                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                                <span style={{ fontWeight: 700, color: '#0f172a' }}>{arq.nomeArquivo}</span>
+                                                {ehAtivo && (
+                                                  <span
+                                                    style={{
+                                                      fontSize: '0.72rem',
+                                                      background: '#dcfce7',
+                                                      color: '#166534',
+                                                      padding: '2px 8px',
+                                                      borderRadius: '12px',
+                                                      fontWeight: 700,
+                                                    }}
+                                                  >
+                                                    ✓ Ativo nos Coletores
+                                                  </span>
+                                                )}
+                                                {arq.versaoCodigoDetectado && (
+                                                  <span
+                                                    style={{
+                                                      fontSize: '0.70rem',
+                                                      background: '#eff6ff',
+                                                      color: '#1d4ed8',
+                                                      padding: '2px 6px',
+                                                      borderRadius: '8px',
+                                                      border: '1px solid #bfdbfe',
+                                                      fontWeight: 600,
+                                                    }}
+                                                    title="Versão identificada automaticamente dos metadados gerados pelo compilador Gradle (output-metadata.json)"
+                                                  >
+                                                    ⚙️ Gradle: v{arq.versaoNomeDetectada} (código {arq.versaoCodigoDetectado})
+                                                  </span>
+                                                )}
+                                              </div>
+                                              <div style={{ fontSize: '0.75rem', color: '#64748b', display: 'flex', gap: '12px', marginTop: '3px' }}>
+                                                <span>📦 {arq.tamanhoFormatado}</span>
+                                                <span>🕒 {dataFormatada}</span>
+                                              </div>
+                                            </div>
+                                          </div>
+                                        </td>
+
+                                        {/* Coluna 2: Nome da Versão (versionName) */}
+                                        <td style={{ padding: '12px', verticalAlign: 'middle' }}>
+                                          <span
+                                            style={{
+                                              display: 'inline-block',
+                                              padding: '4px 10px',
+                                              background: '#f8fafc',
+                                              border: '1px solid #cbd5e1',
+                                              borderRadius: '6px',
+                                              fontWeight: 700,
+                                              fontSize: '0.88rem',
+                                              color: '#0f172a',
+                                            }}
+                                            title="Nome da versão compilada no binário do APK"
+                                          >
+                                            {dadosLinha.versaoNome ? `v${dadosLinha.versaoNome}` : '—'}
+                                          </span>
+                                        </td>
+
+                                        {/* Coluna 3: Código Numérico (versionCode) */}
+                                        <td style={{ padding: '12px', verticalAlign: 'middle' }}>
+                                          <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                              <span
+                                                style={{
+                                                  display: 'inline-flex',
+                                                  alignItems: 'center',
+                                                  justifyContent: 'center',
+                                                  minWidth: '36px',
+                                                  height: '28px',
+                                                  padding: '0 8px',
+                                                  borderRadius: '6px',
+                                                  background:
+                                                    dadosLinha.versaoCodigo > versaoSalvaServidor.versaoCodigo || ehAtivo
+                                                      ? '#f0fdf4'
+                                                      : '#fffbeb',
+                                                  border: `2px solid ${
+                                                    dadosLinha.versaoCodigo > versaoSalvaServidor.versaoCodigo || ehAtivo
+                                                      ? '#10b981'
+                                                      : '#f59e0b'
+                                                  }`,
+                                                  fontWeight: 800,
+                                                  fontSize: '0.88rem',
+                                                  color: '#0f172a',
+                                                }}
+                                                title={`Código numérico carimbado no binário do APK: ${dadosLinha.versaoCodigo}`}
+                                              >
+                                                {dadosLinha.versaoCodigo}
+                                              </span>
+                                            </div>
+                                            {dadosLinha.versaoCodigo <= versaoSalvaServidor.versaoCodigo && !ehAtivo && (
+                                              <span style={{ fontSize: '0.68rem', color: '#b45309', marginTop: '2px', maxWidth: '140px', lineHeight: '1.1' }}>
+                                                ⚠️ Servidor está no {versaoSalvaServidor.versaoCodigo}
+                                              </span>
+                                            )}
+                                          </div>
+                                        </td>
+
+                                        {/* Coluna 4: Checkbox Obrigatória */}
+                                        <td style={{ padding: '12px', verticalAlign: 'middle', textAlign: 'center' }}>
+                                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600 }}>
+                                            <input
+                                              type="checkbox"
+                                              checked={dadosLinha.obrigatoria !== false}
+                                              onChange={(e) =>
+                                                atualizarLinhaVersao(arq.nomeArquivo, {
+                                                  obrigatoria: e.target.checked,
+                                                })
+                                              }
+                                              disabled={salvandoVersaoApp}
+                                              style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                                            />
+                                            <span style={{ color: dadosLinha.obrigatoria !== false ? '#b91c1c' : '#64748b' }}>
+                                              {dadosLinha.obrigatoria !== false ? 'Sim (Bloqueia)' : 'Opcional'}
+                                            </span>
+                                          </label>
+                                        </td>
+
+                                        {/* Coluna 5: Ações */}
+                                        <td style={{ padding: '12px', textAlign: 'right', verticalAlign: 'middle' }}>
+                                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                                            {ehAtivo ? (
+                                              <button
+                                                type="button"
+                                                onClick={() => handleAtivarESalvarLinha(arq)}
+                                                disabled={salvandoVersaoApp}
+                                                style={{
+                                                  padding: '6px 14px',
+                                                  borderRadius: '6px',
+                                                  background: '#0f172a',
+                                                  color: '#ffffff',
+                                                  border: 'none',
+                                                  fontSize: '0.8rem',
+                                                  fontWeight: 700,
+                                                  cursor: salvandoVersaoApp ? 'wait' : 'pointer',
+                                                  display: 'flex',
+                                                  alignItems: 'center',
+                                                  gap: '4px',
+                                                }}
+                                                title="Salvar alterações na versão ativa"
+                                              >
+                                                {salvandoVersaoApp ? '⏳' : '💾'} Salvar
+                                              </button>
+                                            ) : (
+                                              <button
+                                                type="button"
+                                                onClick={() => handleAtivarESalvarLinha(arq)}
+                                                disabled={salvandoVersaoApp}
+                                                style={{
+                                                  padding: '6px 14px',
+                                                  borderRadius: '6px',
+                                                  background: '#16a34a',
+                                                  color: '#ffffff',
+                                                  border: 'none',
+                                                  fontSize: '0.8rem',
+                                                  fontWeight: 700,
+                                                  cursor: salvandoVersaoApp ? 'wait' : 'pointer',
+                                                  display: 'flex',
+                                                  alignItems: 'center',
+                                                  gap: '4px',
+                                                  boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
+                                                }}
+                                                title="Ativar este arquivo e liberar a atualização para os coletores"
+                                              >
+                                                🚀 Ativar e Liberar
+                                              </button>
+                                            )}
+
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDownloadApk(arq)}
+                                              style={{
+                                                padding: '6px 8px',
+                                                borderRadius: '6px',
+                                                background: '#eff6ff',
+                                                color: '#1d4ed8',
+                                                border: '1px solid #bfdbfe',
+                                                fontSize: '0.85rem',
+                                                cursor: 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                transition: 'all 0.15s',
+                                              }}
+                                              title={`Baixar o arquivo ${arq.nomeArquivo} para o seu computador`}
+                                            >
+                                              ⬇️
+                                            </button>
+
+                                            <button
+                                              type="button"
+                                              onClick={() => handleExcluirArquivo(arq)}
+                                              disabled={salvandoVersaoApp}
+                                              style={{
+                                                padding: '6px 8px',
+                                                borderRadius: '6px',
+                                                background: '#fee2e2',
+                                                color: '#b91c1c',
+                                                border: '1px solid #fecaca',
+                                                fontSize: '0.8rem',
+                                                cursor: 'pointer',
+                                              }}
+                                              title="Remover arquivo da pasta do servidor"
+                                            >
+                                              🗑️
+                                            </button>
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+
+                          {/* Feedback inline */}
+                          {feedbackVersaoLocal && (
+                            <div
+                              style={{
+                                padding: '10px 14px',
+                                borderRadius: '8px',
+                                background:
+                                  feedbackVersaoLocal.tipo === 'sucesso'
+                                    ? '#f0fdf4'
+                                    : feedbackVersaoLocal.tipo === 'erro'
+                                    ? '#fef2f2'
+                                    : '#fffbeb',
+                                border: `1px solid ${
+                                  feedbackVersaoLocal.tipo === 'sucesso'
+                                    ? '#bbf7d0'
+                                    : feedbackVersaoLocal.tipo === 'erro'
+                                    ? '#fecaca'
+                                    : '#fef08a'
+                                }`,
+                                color:
+                                  feedbackVersaoLocal.tipo === 'sucesso'
+                                    ? '#166534'
+                                    : feedbackVersaoLocal.tipo === 'erro'
+                                    ? '#991b1b'
+                                    : '#854d0e',
+                                fontSize: '0.84rem',
+                                fontWeight: 600,
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                              }}
+                            >
+                              <span>{feedbackVersaoLocal.tipo === 'sucesso' ? '✓' : '⚠️'}</span>
+                              <span>{feedbackVersaoLocal.texto}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            )}
+                </div>
+              )}
+            </div>
+          )}
 
             {/* ═══════════════════════════════════════════════════════
                 GAVETA LATERAL (DRAWER DE PERMISSÕES DO USUÁRIO)
@@ -1436,6 +2567,25 @@ export function GestaoAcessosPage() {
                               checked={Boolean(usuarioDrawer.modulos.separacao)}
                               disabled={salvandoId === usuarioDrawer.codUsu}
                               onChange={() => handleToggleUsuario(usuarioDrawer, 'separacao')}
+                            />
+                            <span className="toggle-slider" />
+                          </label>
+                        </div>
+
+                        {/* Visualizar Separações Finalizadas */}
+                        <div className="drawer-toggle-row">
+                          <div className="drawer-toggle-desc">
+                            <span className="drawer-toggle-label">👁️ Visualizar Separações Finalizadas</span>
+                            <span className="drawer-toggle-sub">
+                              Permite visualizar a aba de histórico e os detalhes de ordens de carga já finalizadas
+                            </span>
+                          </div>
+                          <label className="toggle-switch">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(usuarioDrawer.modulos.separacao_ver_finalizadas)}
+                              disabled={salvandoId === usuarioDrawer.codUsu}
+                              onChange={() => handleToggleUsuario(usuarioDrawer, 'separacao_ver_finalizadas')}
                             />
                             <span className="toggle-slider" />
                           </label>
@@ -1914,6 +3064,27 @@ export function GestaoAcessosPage() {
                           </label>
                         </div>
 
+                        {/* Monitorar Operações Ativas (Torre de Controle) */}
+                        <div className="drawer-toggle-row">
+                          <div className="drawer-toggle-desc">
+                            <span className="drawer-toggle-label">Monitorar Operações Ativas (Torre de Controle)</span>
+                            <span className="drawer-toggle-sub">
+                              Recebe alertas e notificações contínuas com barra de progresso, tempo e ritmo das conferências e separações ativas no CD.
+                            </span>
+                          </div>
+                          <label className="toggle-switch">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(usuarioDrawer.modulos.monitorar_operacoes_ativas || usuarioDrawer.modulos.gerenciar_acessos)}
+                              disabled={salvandoId === usuarioDrawer.codUsu || Boolean(usuarioDrawer.modulos.gerenciar_acessos)}
+                              onChange={() =>
+                                handleToggleUsuario(usuarioDrawer, 'monitorar_operacoes_ativas')
+                              }
+                            />
+                            <span className="toggle-slider" />
+                          </label>
+                        </div>
+
                         {/* Administrador do Sistema */}
                         {(() => {
                           const ehAdminPadrao = ['SUP', 'ANTONY', 'ANTONY.B'].includes(
@@ -1974,6 +3145,191 @@ export function GestaoAcessosPage() {
                   </div>
                 </aside>
               </>
+            )}
+
+            {/* Modal de Compilação de Novo APK no Servidor */}
+            {modalCompilacaoAberto && (
+              <div
+                style={{
+                  position: 'fixed',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  background: 'rgba(15, 23, 42, 0.65)',
+                  backdropFilter: 'blur(4px)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  zIndex: 9999,
+                  padding: '16px',
+                }}
+              >
+                <div
+                  style={{
+                    background: '#ffffff',
+                    borderRadius: '16px',
+                    maxWidth: '540px',
+                    width: '100%',
+                    padding: '24px',
+                    boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '16px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span>🔨</span> Compilar Novo APK no Servidor
+                    </h4>
+                    {!compilandoProcesso && (
+                      <button
+                        type="button"
+                        onClick={() => setModalCompilacaoAberto(false)}
+                        style={{ background: 'none', border: 'none', fontSize: '1.2rem', cursor: 'pointer', color: '#64748b' }}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  <p style={{ margin: 0, fontSize: '0.85rem', color: '#475569', lineHeight: '1.4' }}>
+                    O servidor atualizará o <code>build.gradle</code> com a versão especificada, gerará o build web, sincronizará com o Capacitor e compilará o APK nativo com o Gradle Wrapper.
+                  </p>
+
+                  {/* Formulário de Versão */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', background: '#f8fafc', padding: '14px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
+                        🏷️ Nome da Versão:
+                      </label>
+                      <input
+                        type="text"
+                        value={compilacaoVersaoNome}
+                        onChange={(e) => setCompilacaoVersaoNome(e.target.value)}
+                        disabled={compilandoProcesso}
+                        placeholder="Ex: 2.2"
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.9rem', fontWeight: 600, boxSizing: 'border-box' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
+                        🔢 Código Numérico:
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={compilacaoVersaoCodigo}
+                        onChange={(e) => setCompilacaoVersaoCodigo(parseInt(e.target.value, 10) || 1)}
+                        disabled={compilandoProcesso}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '2px solid #059669', fontSize: '0.9rem', fontWeight: 800, textAlign: 'center', boxSizing: 'border-box' }}
+                      />
+                      <span style={{ fontSize: '0.72rem', color: '#059669', display: 'block', marginTop: '2px', fontWeight: 600 }}>
+                        ✓ Versão ativa atual: {versaoSalvaServidor.versaoCodigo}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Indicador de 4 Etapas Visuais */}
+                  {compilandoProcesso && statusCompilacao && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '16px', borderRadius: '10px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#166534' }}>
+                          ⏳ Compilando APK Nativo...
+                        </span>
+                        <span style={{ fontSize: '0.78rem', background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: '10px', fontWeight: 700 }}>
+                          Etapa {statusCompilacao.etapaAtual} de {statusCompilacao.totalEtapas}
+                        </span>
+                      </div>
+
+                      {/* Stepper de 4 Etapas */}
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        {[1, 2, 3, 4].map((step) => {
+                          const ehConcluido = statusCompilacao.etapaAtual > step || (statusCompilacao.etapaAtual === 4 && statusCompilacao.sucesso);
+                          const ehAtivo = statusCompilacao.etapaAtual === step && !statusCompilacao.sucesso;
+                          return (
+                            <div
+                              key={step}
+                              style={{
+                                flex: 1,
+                                height: '6px',
+                                borderRadius: '3px',
+                                background: ehConcluido ? '#10b981' : ehAtivo ? '#3b82f6' : '#e2e8f0',
+                                transition: 'all 0.3s',
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+
+                      <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span>⚡</span>
+                        <span>{statusCompilacao.descricaoEtapa}</span>
+                      </div>
+                      {statusCompilacao.detalheLog && (
+                        <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                          {statusCompilacao.detalheLog}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Exibição de Sucesso ao Concluir */}
+                  {!compilandoProcesso && statusCompilacao?.sucesso && (
+                    <div style={{ background: '#f0fdf4', border: '1px solid #86efac', padding: '14px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <span style={{ fontSize: '1.5rem' }}>🎉</span>
+                      <div>
+                        <div style={{ fontSize: '0.88rem', fontWeight: 700, color: '#15803d' }}>
+                          APK compilado com sucesso!
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: '#166534', marginTop: '2px' }}>
+                          Arquivo <strong>{statusCompilacao.arquivoGerado}</strong> já está na tabela. O código {compilacaoVersaoCodigo} foi carimbado dentro do app! Clique em <strong>Ativar e Liberar</strong> na linha do arquivo quando desejar distribuir.
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Exibição de Erro se Houver */}
+                  {!compilandoProcesso && statusCompilacao?.erro && (
+                    <div style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: '14px', borderRadius: '10px', color: '#991b1b', fontSize: '0.82rem' }}>
+                      <strong>Falha na compilação:</strong> {statusCompilacao.erro}
+                    </div>
+                  )}
+
+                  {/* Ações do Modal */}
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '8px' }}>
+                    {!compilandoProcesso && (
+                      <button
+                        type="button"
+                        onClick={() => setModalCompilacaoAberto(false)}
+                        style={{ padding: '8px 16px', background: '#f1f5f9', color: '#475569', border: '1px solid #cbd5e1', borderRadius: '6px', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer' }}
+                      >
+                        {statusCompilacao?.sucesso ? 'Fechar' : 'Cancelar'}
+                      </button>
+                    )}
+                    {!compilandoProcesso && !statusCompilacao?.sucesso && (
+                      <button
+                        type="button"
+                        onClick={handleIniciarCompilacao}
+                        disabled={!compilacaoVersaoNome.trim() || compilacaoVersaoCodigo <= 0}
+                        style={{
+                          padding: '8px 20px',
+                          background: '#059669',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '6px',
+                          fontSize: '0.85rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          boxShadow: '0 2px 4px rgba(5, 150, 105, 0.2)',
+                        }}
+                      >
+                        🚀 Iniciar Compilação no Servidor
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
             )}
           </div>
         </div>

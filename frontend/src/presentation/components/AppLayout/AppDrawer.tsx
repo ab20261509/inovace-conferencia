@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../../application/contexts/AuthContext';
+import { appUpdateService, VersaoAppLocal } from '../../../application/services/AppUpdateService';
 import './AppDrawer.css';
 
 interface AppDrawerProps {
@@ -13,6 +14,11 @@ export function AppDrawer({ isOpen, onClose, onAbrirConsultaProduto }: AppDrawer
   const { user, logout, temPermissao } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [versaoLocal, setVersaoLocal] = useState<VersaoAppLocal | null>(null);
+
+  useEffect(() => {
+    appUpdateService.obterVersaoLocal().then(setVersaoLocal).catch(() => {});
+  }, []);
 
   // Fechar ao pressionar ESC
   useEffect(() => {
@@ -255,6 +261,22 @@ export function AppDrawer({ isOpen, onClose, onAbrirConsultaProduto }: AppDrawer
             </svg>
             <span>Sair do Sistema</span>
           </button>
+
+          {versaoLocal && (
+            <div
+              style={{
+                marginTop: '12px',
+                textAlign: 'center',
+                fontSize: '0.74rem',
+                color: '#94a3b8',
+                fontWeight: 600,
+                letterSpacing: '0.3px',
+              }}
+            >
+              ConferCheck v{versaoLocal.versionName}{' '}
+              <span style={{ opacity: 0.75 }}>(Código: {versaoLocal.versionCode})</span>
+            </div>
+          )}
         </div>
       </aside>
     </>
