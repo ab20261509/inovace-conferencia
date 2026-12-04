@@ -10,7 +10,7 @@ export interface ConferenciaSaidaRecord {
   usuarioConferente: string | null;
   nroUnico: number;
   statusConferencia: string;
-  statusSeparacao?: 'SEPARADO' | 'EM_ANDAMENTO' | 'PENDENTE' | null;
+  statusSeparacao?: 'SEPARADO' | 'PARCIAL' | 'AGUARDANDO_REABASTECIMENTO' | 'EM_ANDAMENTO' | 'PENDENTE' | null;
   rotaEntrega: string | null;
   transportadora: string | null;
   ordemCarga: number | null;
@@ -121,8 +121,8 @@ WHERE CAB.TIPMOV = 'P'
     const rows: any[] = body?.rows || [];
     const metadata: { name: string }[] = body?.fieldsMetadata || [];
 
-    // Mapear status de sessões locais de separação para conferência cruzada
-    const mapaSeparacaoLocal = new Map<number, string>();
+    // Mapear status de sessões locais de separação (e itens por nunota) para conferência cruzada
+    const mapaSeparacaoLocal = new Map<number, { status: string; itens: any[] }>();
     if (this.separacaoRepo) {
       const ordensCargaUnicas = [
         ...new Set(
@@ -140,7 +140,8 @@ WHERE CAB.TIPMOV = 'P'
           try {
             const sep = await this.separacaoRepo!.buscarPorOrdemCarga(oc);
             if (sep) {
-              mapaSeparacaoLocal.set(oc, sep.status);
+              const itens = await this.separacaoRepo!.listarItens(sep.id);
+              mapaSeparacaoLocal.set(oc, { status: sep.status, itens });
             }
           } catch {
             // Silencioso para não travar a lista de conferências
@@ -156,16 +157,51 @@ WHERE CAB.TIPMOV = 'P'
       });
 
       const oc = obj.ORDEMCARGA != null ? Number(obj.ORDEMCARGA) : null;
-      const localStatus = oc ? mapaSeparacaoLocal.get(oc) : null;
+      const nunotaNum = Number(obj.NUNOTA);
+      const localData = oc ? mapaSeparacaoLocal.get(oc) : null;
+      const localStatus = localData?.status || null;
       const erpStatusSep = obj.STATUS_SEPARACAO_ERP ? String(obj.STATUS_SEPARACAO_ERP).trim().toUpperCase() : null;
 
-      let statusSeparacao: 'SEPARADO' | 'EM_ANDAMENTO' | 'PENDENTE' | null = null;
-      if (localStatus === 'FINALIZADA' || (localStatus == null && erpStatusSep === 'F')) {
-        statusSeparacao = 'SEPARADO';
-      } else if (localStatus === 'EM_ANDAMENTO') {
-        statusSeparacao = 'EM_ANDAMENTO';
-      } else if (oc != null && oc > 0) {
-        statusSeparacao = 'PENDENTE';
+      let statusSeparacao: 'SEPARADO' | 'PARCIAL' | 'AGUARDANDO_REABASTECIMENTO' | 'EM_ANDAMENTO' | 'PENDENTE' | null = null;
+
+      if (localData && localData.itens.length > 0) {
+        const itensPedido = localData.itens.filter(
+          (i) => Number(i.nunota) === nunotaNum && i.statusItem !== 'REMOVIDO_ERP',
+        );
+        if (itensPedido.length > 0) {
+          const itensAtivos = itensPedido.filter((i) => i.statusItem !== 'CORTADO_DEFINITIVO');
+          const todosSeparados =
+            itensAtivos.length > 0 &&
+            itensAtivos.every((i) => i.statusItem === 'SEPARADO' || Number(i.qtdSeparada || 0) >= Number(i.qtdEsperada || 0));
+          const algumAguardandoReab =
+            itensAtivos.some((i) => i.statusItem === 'AGUARDANDO_REABASTECIMENTO') ||
+            (localStatus === 'AGUARDANDO_REABASTECIMENTO' && !todosSeparados);
+          const algumSeparado = itensAtivos.some((i) => Number(i.qtdSeparada || 0) > 0);
+
+          if (todosSeparados) {
+            statusSeparacao = 'SEPARADO';
+          } else if (algumAguardandoReab) {
+            statusSeparacao = 'AGUARDANDO_REABASTECIMENTO';
+          } else if (algumSeparado) {
+            statusSeparacao = 'PARCIAL';
+          } else if (localStatus === 'EM_ANDAMENTO' || localStatus === 'REABASTECIDO') {
+            statusSeparacao = 'EM_ANDAMENTO';
+          } else {
+            statusSeparacao = 'PENDENTE';
+          }
+        }
+      }
+
+      if (!statusSeparacao) {
+        if (localStatus === 'FINALIZADA' || (localStatus == null && erpStatusSep === 'F')) {
+          statusSeparacao = 'SEPARADO';
+        } else if (localStatus === 'AGUARDANDO_REABASTECIMENTO') {
+          statusSeparacao = 'AGUARDANDO_REABASTECIMENTO';
+        } else if (localStatus === 'EM_ANDAMENTO' || localStatus === 'REABASTECIDO') {
+          statusSeparacao = 'EM_ANDAMENTO';
+        } else if (oc != null && oc > 0) {
+          statusSeparacao = 'PENDENTE';
+        }
       }
 
       return {
@@ -188,6 +224,17 @@ WHERE CAB.TIPMOV = 'P'
         qtdProdutosDistintos: obj.QTD_PRODUTOS_DISTINTOS || 0,
       };
     });
+
+    // Priorizar pedidos com status SEPARADO (100% separados) no topo da fila
+    const prioridadeStatus = (st?: string | null): number => {
+      if (st === 'SEPARADO') return 0;
+      if (st === 'PARCIAL') return 1;
+      if (st === 'EM_ANDAMENTO') return 2;
+      if (st === 'AGUARDANDO_REABASTECIMENTO') return 3;
+      if (st === 'PENDENTE') return 4;
+      return 5;
+    };
+    records.sort((a, b) => prioridadeStatus(a.statusSeparacao) - prioridadeStatus(b.statusSeparacao));
 
     return {
       records,

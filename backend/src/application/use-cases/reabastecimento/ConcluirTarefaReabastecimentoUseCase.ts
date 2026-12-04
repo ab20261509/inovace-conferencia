@@ -1,6 +1,8 @@
 import { TarefaReabastecimento } from '../../../domain/entities/Reabastecimento.js';
 import { IReabastecimentoRepository } from '../../../domain/ports/IReabastecimentoRepository.js';
 import { ISeparacaoRepository } from '../../../domain/ports/ISeparacaoRepository.js';
+import { getWebSocketService } from '../../../infrastructure/websocket/WebSocketService.js';
+import { EstoqueEnderecoOperacionalService } from '../../services/EstoqueEnderecoOperacionalService.js';
 
 export interface ConcluirTarefaReabastecimentoInput {
   tarefaId: string;
@@ -13,6 +15,7 @@ export class ConcluirTarefaReabastecimentoUseCase {
   constructor(
     private readonly reabastecimentoRepo: IReabastecimentoRepository,
     private readonly separacaoRepo?: ISeparacaoRepository,
+    private readonly estoqueEnderecoService?: EstoqueEnderecoOperacionalService,
   ) {}
 
   async execute(input: ConcluirTarefaReabastecimentoInput): Promise<{
@@ -48,6 +51,23 @@ export class ConcluirTarefaReabastecimentoUseCase {
       observacao: obsFinal,
     });
 
+    // Transferir AD_ESTOQUE do Pulmão para o Picking (se chave ativa)
+    if (this.estoqueEnderecoService && qtdFinal > 0) {
+      try {
+        await this.estoqueEnderecoService.transferirPulmaoParaPicking({
+          codendPulmao: tarefa.codendPulmao,
+          codendPicking: tarefa.codendPicking,
+          codprod: tarefa.codprod,
+          controle: null,
+          quantidade: qtdFinal,
+          usuario,
+          ordemCarga: tarefa.ordemCarga,
+        });
+      } catch (errEst: any) {
+        console.warn('[ConcluirTarefaReabastecimento] Aviso ao transferir AD_ESTOQUE:', errEst.message);
+      }
+    }
+
     // Se estiver associada a uma separação, atualizar os itens e o status da carga
     if (this.separacaoRepo && (tarefa.separacaoId || tarefa.ordemCarga)) {
       try {
@@ -81,6 +101,53 @@ export class ConcluirTarefaReabastecimentoUseCase {
               status: 'REABASTECIDO',
               observacoes: `Picking reabastecido pela empilhadeira em ${new Date().toLocaleTimeString('pt-BR')}. Pronto para finalizar separação.`,
             });
+
+            // Alerta geral de carga 100% reabastecida
+            try {
+              getWebSocketService().emitirAlerta(
+                {
+                  modulo: 'REABASTECIMENTO',
+                  subtipo: 'CARGA_REABASTECIDA',
+                  titulo: `⚡ Carga ${separacao.ordemCarga} 100% Reabastecida!`,
+                  mensagem: `Todos os produtos foram repostos no picking por ${usuario}. Separação liberada no topo.`,
+                  prioridade: 'ALTA',
+                  dados: {
+                    separacaoId: separacao.id,
+                    ordemCarga: separacao.ordemCarga,
+                    reabastecidoPor: usuario,
+                  },
+                },
+                {
+                  perfis: ['separador', 'separacao', 'admin'],
+                },
+              );
+            } catch (errAlerta: any) {
+              console.warn(`[ConcluirReabastecimento] Falha ao emitir alerta de carga reabastecida: ${errAlerta.message}`);
+            }
+          } else {
+            // Alerta de produto específico reabastecido
+            try {
+              getWebSocketService().emitirAlerta(
+                {
+                  modulo: 'REABASTECIMENTO',
+                  subtipo: 'PICKING_REABASTECIDO',
+                  titulo: `📦 Picking Reabastecido (Carga ${tarefa.ordemCarga || ''})`,
+                  mensagem: `Produto ${tarefa.codprod} (${qtdFinal} UN) abastecido no picking ${tarefa.enderecoPicking || ''}.`,
+                  prioridade: 'NORMAL',
+                  dados: {
+                    tarefaId: tarefa.id,
+                    codprod: tarefa.codprod,
+                    ordemCarga: tarefa.ordemCarga,
+                    reabastecidoPor: usuario,
+                  },
+                },
+                {
+                  perfis: ['separador', 'separacao', 'admin'],
+                },
+              );
+            } catch (errAlerta: any) {
+              console.warn(`[ConcluirReabastecimento] Falha ao emitir alerta de item reabastecido: ${errAlerta.message}`);
+            }
           }
         }
       } catch (err: any) {

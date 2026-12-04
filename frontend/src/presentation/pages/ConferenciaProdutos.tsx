@@ -92,23 +92,46 @@ export function ConferenciaProdutosPage() {
   }, []);
 
   const conferenciaRef = useRef<any>(null);
+  const operacaoConcluidaRef = useRef(false);
   useEffect(() => {
     conferenciaRef.current = conferencia;
   }, [conferencia]);
 
-  // Ao sair da tela de conferência de saída, pausa a operação se não finalizada
+  // Ao sair da tela, minimizar/apagar a tela ou fechar aba/app, pausa a operação se não finalizada;
+  // ao retornar para a tela visível, retoma a contagem automaticamente.
   useEffect(() => {
-    return () => {
+    const pausarSeAtiva = () => {
       const conf = conferenciaRef.current;
-      if (conf && conf.numConf && conf.status !== 'FINALIZADA') {
+      if (conf && conf.numConf && !operacaoConcluidaRef.current && conf.status !== 'FINALIZADA') {
         notificacaoService.pausarOperacao(`SAI-${conf.numConf}`, user?.nomeUsu);
       }
+    };
+
+    const handleVisibilityChange = () => {
+      const conf = conferenciaRef.current;
+      if (!conf || !conf.numConf || operacaoConcluidaRef.current || conf.status === 'FINALIZADA') return;
+      if (document.visibilityState === 'hidden') {
+        notificacaoService.pausarOperacao(`SAI-${conf.numConf}`, user?.nomeUsu);
+      } else if (document.visibilityState === 'visible') {
+        notificacaoService.retomarOperacao(`SAI-${conf.numConf}`, user?.nomeUsu);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', pausarSeAtiva);
+    window.addEventListener('beforeunload', pausarSeAtiva);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', pausarSeAtiva);
+      window.removeEventListener('beforeunload', pausarSeAtiva);
+      pausarSeAtiva();
     };
   }, [user]);
 
   const handleVoltar = () => {
     const conf = conferenciaRef.current;
-    if (conf && conf.numConf && conf.status !== 'FINALIZADA') {
+    if (conf && conf.numConf && !operacaoConcluidaRef.current && conf.status !== 'FINALIZADA') {
       notificacaoService.pausarOperacao(`SAI-${conf.numConf}`, user?.nomeUsu);
     }
     navigate('/conferencias');
@@ -348,6 +371,7 @@ export function ConferenciaProdutosPage() {
         setShowDivergenciaModal(true);
       } else {
         // Sem divergência — finalizou OK
+        operacaoConcluidaRef.current = true;
         setShowFinalizarModal(false);
         navigate('/conferencias', { state: { mensagem: `Pedido ${conferencia?.numNota} do cliente ${conferencia?.parceiro} finalizado com sucesso!` } });
       }
@@ -366,6 +390,10 @@ export function ConferenciaProdutosPage() {
       // Chamar ConferenciaSP.cortar para cortar itens divergentes
       const service = new (await import('../../infrastructure/api/ConferenciaApiService')).ConferenciaApiService();
       await service.cortarNota(nuNotaNum, 0, parseInt(qtdVolumes) || 0);
+      operacaoConcluidaRef.current = true;
+      if (conferenciaRef.current?.numConf) {
+        notificacaoService.concluirOperacao(`SAI-${conferenciaRef.current.numConf}`);
+      }
       setShowDivergenciaModal(false);
       navigate('/conferencias', { state: { mensagem: `Pedido ${conferencia?.numNota} finalizado com corte de divergentes.` } });
     } catch (err: any) {
@@ -377,6 +405,10 @@ export function ConferenciaProdutosPage() {
   }
 
   async function handleConcluirDivergente() {
+    operacaoConcluidaRef.current = true;
+    if (conferenciaRef.current?.numConf) {
+      notificacaoService.concluirOperacao(`SAI-${conferenciaRef.current.numConf}`);
+    }
     setShowDivergenciaModal(false);
     navigate('/conferencias', { state: { mensagem: `Pedido ${conferencia?.numNota} finalizado como divergente.` } });
   }
@@ -441,9 +473,47 @@ export function ConferenciaProdutosPage() {
                  fontSize: '0.75rem',
                  fontWeight: 700,
                }}
-               title="Separação da Carga Finalizada"
+               title="Todos os itens deste pedido foram 100% separados"
              >
-               ✓ Separado
+               ✓ Separado Total
+             </span>
+           )}
+           {((conferencia as any)?.statusSeparacao === 'PARCIAL' || (location.state as any)?.statusSeparacao === 'PARCIAL') && (
+             <span
+               style={{
+                 display: 'inline-flex',
+                 alignItems: 'center',
+                 gap: 4,
+                 background: '#e0f2fe',
+                 color: '#0369a1',
+                 border: '1px solid #7dd3fc',
+                 padding: '2px 8px',
+                 borderRadius: 6,
+                 fontSize: '0.75rem',
+                 fontWeight: 700,
+               }}
+               title="Separação parcial: ainda faltam itens deste pedido"
+             >
+               ◐ Separado Parcial
+             </span>
+           )}
+           {((conferencia as any)?.statusSeparacao === 'AGUARDANDO_REABASTECIMENTO' || (location.state as any)?.statusSeparacao === 'AGUARDANDO_REABASTECIMENTO') && (
+             <span
+               style={{
+                 display: 'inline-flex',
+                 alignItems: 'center',
+                 gap: 4,
+                 background: '#ffedd5',
+                 color: '#c2410c',
+                 border: '1px solid #fdba74',
+                 padding: '2px 8px',
+                 borderRadius: 6,
+                 fontSize: '0.75rem',
+                 fontWeight: 700,
+               }}
+               title="Pedido aguardando reabastecimento de pulmão"
+             >
+               ⏳ Aguardando Abastecimento
              </span>
            )}
            {((conferencia as any)?.statusSeparacao === 'EM_ANDAMENTO' || (location.state as any)?.statusSeparacao === 'EM_ANDAMENTO') && (

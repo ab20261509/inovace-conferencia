@@ -10,6 +10,7 @@ export interface ModulosUsuario {
   separacao_bipar?: boolean;
   separacao_finalizar?: boolean;
   separacao_cortar?: boolean;
+  separacao_ver_finalizadas?: boolean;
   reabastecimento?: boolean;
   reabastecimento_confirmar?: boolean;
   reabastecimento_cancelar?: boolean;
@@ -32,6 +33,7 @@ export interface ModulosUsuario {
   ver_campos_sensiveis: boolean;
   gerenciar_acessos: boolean;
   bipar_por_codprod?: boolean;
+  monitorar_operacoes_ativas?: boolean;
 }
 
 export interface UsuarioAcesso {
@@ -55,6 +57,7 @@ export const PERMISSOES_ADMINISTRADOR: ModulosUsuario = {
   separacao_bipar: true,
   separacao_finalizar: true,
   separacao_cortar: true,
+  separacao_ver_finalizadas: true,
   reabastecimento: true,
   reabastecimento_confirmar: true,
   reabastecimento_cancelar: true,
@@ -77,6 +80,7 @@ export const PERMISSOES_ADMINISTRADOR: ModulosUsuario = {
   ver_campos_sensiveis: true,
   gerenciar_acessos: true,
   bipar_por_codprod: true,
+  monitorar_operacoes_ativas: true,
 };
 
 /**
@@ -90,6 +94,7 @@ export const PERMISSOES_PADRAO_OPERADOR: ModulosUsuario = {
   separacao_bipar: false,
   separacao_finalizar: false,
   separacao_cortar: false,
+  separacao_ver_finalizadas: false,
   reabastecimento: false,
   reabastecimento_confirmar: false,
   reabastecimento_cancelar: false,
@@ -112,4 +117,5 @@ export const PERMISSOES_PADRAO_OPERADOR: ModulosUsuario = {
   ver_campos_sensiveis: false,
   gerenciar_acessos: false,
   bipar_por_codprod: false,
+  monitorar_operacoes_ativas: false,
 };

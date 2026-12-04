@@ -3,6 +3,7 @@ import { IGatewayPort } from '../../../domain/ports/IGatewayPort.js';
 import { IConferenciaEntradaRepository } from '../../../domain/ports/IConferenciaEntradaRepository.js';
 import { IPermissoesRepository } from '../../../domain/ports/IPermissoesRepository.js';
 import { BipagemEntrada } from '../../../domain/entities/ConferenciaEntrada.js';
+import { getLiveOperationsService } from '../../../infrastructure/websocket/LiveOperationsService.js';
 
 export interface RegistrarBipagemEntradaInput {
   conferenciaId: string;
@@ -378,6 +379,24 @@ ORDER BY ITE.NUNOTA, ITE.SEQUENCIA
     }
     const qtdEsperadaItem = Number(targetRow[fieldIndex['QTDNEG']] || 0);
     const conferidoCompleto = qtdEsperadaItem > 0 ? totalConferidoNivelItem >= qtdEsperadaItem : totalConferidoNivelItem > 0;
+
+    // Atualizar progresso em tempo real da Conferência de Entrada para gestores
+    try {
+      const unidadesBipadas = Number(
+        todasBipagensItem
+          .filter((b) => !b.anulado && b.nivel === bipagemPrincipal.nivel)
+          .reduce((acc, b) => acc + Number(b.qtdConferida || 0), 0)
+          .toFixed(2),
+      );
+      getLiveOperationsService().atualizarProgresso(
+        `ENT-${sessao.id}`,
+        unidadesBipadas,
+        undefined,
+        input.conferente,
+      );
+    } catch (err: any) {
+      console.warn('[Entrada] Aviso ao atualizar live op:', err.message);
+    }
 
     return {
       bipagem: bipagemPrincipal,

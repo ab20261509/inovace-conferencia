@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { ISeparacaoRepository } from '../../../domain/ports/ISeparacaoRepository.js';
 import { IConfiguracaoSistemaRepository } from '../../../domain/ports/IConfiguracaoSistemaRepository.js';
 import { IGatewayPort } from '../../../domain/ports/IGatewayPort.js';
+import { getLiveOperationsService } from '../../../infrastructure/websocket/LiveOperationsService.js';
+import { EstoqueEnderecoOperacionalService } from '../../services/EstoqueEnderecoOperacionalService.js';
+import { SolicitarReabastecimentoSeparacaoUseCase } from './SolicitarReabastecimentoSeparacaoUseCase.js';
 import {
   SeparacaoBipagem,
   SeparacaoItem,
@@ -29,6 +32,8 @@ export class RegistrarBipagemSeparacaoUseCase {
     private readonly separacaoRepo: ISeparacaoRepository,
     private readonly configSistemaRepo?: IConfiguracaoSistemaRepository,
     private readonly gateway?: IGatewayPort,
+    private readonly estoqueEnderecoService?: EstoqueEnderecoOperacionalService,
+    private readonly solicitarReabastecimentoUseCase?: SolicitarReabastecimentoSeparacaoUseCase,
   ) {}
 
   async execute(input: RegistrarBipagemSeparacaoInput): Promise<RegistrarBipagemSeparacaoOutput> {
@@ -227,8 +232,37 @@ WHERE (
     if (qtdEfetiva > saldoPendenteTotal) {
       const infoFator = embalagemTexto && fator !== 1 ? ` (${qtdEfetiva} UN via ${embalagemTexto})` : '';
       throw new Error(
-        `Quantidade bipada${infoFator} excede o saldo pendente do produto na carga (${saldoPendenteTotal} UN). Bipagem excedente bloqueada.`
+        `Quantidade bipada (${qtdEfetiva}${infoFator}) excede o saldo pendente (${saldoPendenteTotal}) para o produto ${itemAlvo.codprod}.`
       );
+    }
+
+    // 5.5 Integração opcional com Estoque de Endereços (TGWEXP: AD_ESTOQUE / AD_SEPARADO)
+    if (this.estoqueEnderecoService) {
+      const resEst = await this.estoqueEnderecoService.verificarERegistrarSeparacao({
+        codend: itemAlvo.codend,
+        codprod: itemAlvo.codprod,
+        controle: lote || null,
+        controlePedido: itemAlvo.controle || null,
+        quantidade: qtdEfetiva,
+        usuario,
+        ordemCarga: separacao.ordemCarga,
+      });
+
+      if (!resEst.sucesso) {
+        if (resEst.saldoInsuficiente && this.solicitarReabastecimentoUseCase) {
+          try {
+            await this.solicitarReabastecimentoUseCase.execute({
+              separacaoId,
+              codprod: itemAlvo.codprod,
+              usuario,
+              observacao: `Solicitação automática: saldo insuficiente no Picking ${resEst.enderecoUtilizado || itemAlvo.endereco || ''} (Disp: ${resEst.disponivelAtual ?? 0}, Necessário: ${qtdEfetiva})`,
+            });
+          } catch (errReab: any) {
+            console.warn('[RegistrarBipagemSeparacao] Aviso ao abrir reabastecimento automático:', errReab.message);
+          }
+        }
+        throw new Error(resEst.mensagemErro || 'Saldo insuficiente ou lote inválido no Picking para separar este item.');
+      }
     }
 
     // 6. Distribuir a quantidade bipada entre os pedidos que possuem saldo pendente
@@ -303,6 +337,21 @@ WHERE (
     const mensagem = concluidoProduto
       ? `Produto ${itemAlvo.codprod} concluído com sucesso${detalheConversao}!`
       : `Bipagem registrada${detalheConversao}. Saldo: ${novaQtdSeparadaConsolidada}/${qtdEsperadaTotal} UN.`;
+
+    // Atualizar progresso em tempo real para os gestores
+    try {
+      const itensAtualizados = await this.separacaoRepo.listarItens(separacaoId);
+      const totalUnidades = Number(itensAtualizados.reduce((acc, i) => acc + Number(i.qtdEsperada || 0), 0).toFixed(2)) || 1;
+      const unidadesSeparadas = Number(itensAtualizados.reduce((acc, i) => acc + Number(i.qtdSeparada || 0), 0).toFixed(2));
+      getLiveOperationsService().atualizarProgresso(
+        `SEP-${separacao.ordemCarga}`,
+        unidadesSeparadas,
+        totalUnidades,
+        usuario,
+      );
+    } catch (err: any) {
+      console.warn('[Separação] Aviso ao atualizar live op:', err.message);
+    }
 
     return {
       sucesso: true,

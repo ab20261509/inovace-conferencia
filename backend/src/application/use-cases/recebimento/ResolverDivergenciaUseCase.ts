@@ -120,6 +120,7 @@ export class ResolverDivergenciaUseCase {
             // Saldo consolidado por produto na nota
             const saldoConsolidadoPorProd: Record<number, number> = {};
             itensBase.forEach((it) => {
+              if (it.isFaltaIsolada) return;
               const c = it.qtdN3 > 0 ? it.qtdN3 : it.qtdN2 > 0 ? it.qtdN2 : it.qtdN1 || 0;
               saldoConsolidadoPorProd[it.codprod] = (saldoConsolidadoPorProd[it.codprod] || 0) + (c - it.qtdEsperada);
             });
@@ -156,7 +157,9 @@ export class ResolverDivergenciaUseCase {
               const numnotaStr = String(grupoNota.numnota || it.nunota || '').trim();
               const nunotaStr = String(it.nunota || '').trim();
               const loteOrig = String(it.controleOriginal || '').trim();
-              const isFaltaIsolada = Boolean(dif < 0 && loteOrig && (loteOrig === numnotaStr || loteOrig === nunotaStr));
+              const isFaltaIsolada = Boolean(
+                it.isFaltaIsolada || (dif < 0 && loteOrig && (loteOrig === numnotaStr || loteOrig === nunotaStr))
+              );
 
               if (dif < 0 && !isFaltaIsolada && !adotouErp) {
                 throw new Error(

@@ -187,6 +187,62 @@ A barra de bipagem da Conferência de Saída deve manter rigorosamente o padrão
 6. **AUDITORIA OBRIGATÓRIA:**
    - Toda e qualquer movimentação, desvinculação ou associação deve registrar log com usuário, data/hora, produto, endereço de origem e de destino na tabela local `historico_enderecamento`.
 
+---
+
+## 🔔 9. Regra Mandatória: Mecanismo de Alertas em Tempo Real & Notificações Android
+
+> [!CAUTION]
+> **PROIBIDO ALTERAR SEM AUTORIZAÇÃO EXPRESSA DO OPERADOR HUMANO.**
+> A especificação completa e detalhada deste fluxo reside em 👉 [`docs/regras/mecanismo-alertas-notificacoes-android.md`](./docs/regras/mecanismo-alertas-notificacoes-android.md).
+
+### 🚫 Restrições Rígidas para o Mecanismo de Alertas:
+1. **OPERAÇÃO 100% ON-PREMISE (SEM FIREBASE / CLOUD EXTERNA):**
+   - O armazém opera em rede fechada/intranet. O mecanismo utiliza servidor WebSocket (`/ws-alertas`) na mesma porta do BFF (ex: `3001`), dispensando portas adicionais ou firewall externo.
+2. **MONITORAMENTO COM APP FECHADO E TELA BLOQUEADA:**
+   - Para não perder alertas com a tela apagada ou app encerrado, o aplicativo utiliza `ConferCheckForegroundService` nativo (Java/OkHttp) com `WakeLock` parcial e notificação permanente discreta na cortina (`IMPORTANCE_LOW`).
+   - Inicialização automática garantida no boot do aparelho via `BootReceiver` (`RECEIVE_BOOT_COMPLETED`).
+3. **ENTREGA GARANTIDA PARA SUPERVISORES E GESTORES:**
+   - Usuários com perfil `admin`, `supervisor` ou permissão `gerenciar_acessos` **sempre recebem todos os alertas operacionais** de qualquer módulo.
+   - Operadores de reabastecimento (`reabastecimento*`) recebem avisos de novas solicitações e cobranças.
+4. **LEMBRETE E COBRANÇA EM TAREFAS RECORRENTES:**
+   - Solicitações de reabastecimento para cargas que já possuem tarefas ativas disparam alertas automáticos de cobrança (`LEMBRETE_REABASTECIMENTO`), evitando que cliques do separador sejam descartados silenciosamente.
+5. **NAVEGAÇÃO DIRETA AO TOCAR NO ALERTA:**
+   - Tocar na notificação nativa com o app fechado abre diretamente a `MainActivity` e navega automaticamente para a rota da tarefa (ex: `/reabastecimento`), sem passar por telas intermediárias.
+6. **BANNER FLUTUANTE IN-APP E STATUS MINIMALISTA NO CABEÇALHO:**
+   - Com app aberto, alertas aparecem no banner flutuante superior (`BannerNotificacao`) sem bloquear a operação atual.
+   - O cabeçalho global (`AppHeader`) exibe status da conexão Wi-Fi/WebSocket de forma estritamente minimalista: apenas uma bolinha compacta com efeito pulsante (🟢 Verde = Conectado, 🟡 Amarelo = Reconectando, 🔴 Vermelho = Desconectado), sem textos estáticos.
+7. **COMPATIBILIDADE ANDROID 10 (GALAXY TAB / API 29):**
+   - No Android 10, a permissão de notificação é intrínseca na instalação (sem diálogo de runtime).
+   - O aplicativo solicita isenção de otimização de bateria (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) para evitar que o Doze Mode da Samsung congele os sockets em background.
+   - O Foreground Service roda com `ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC` e inicia diretamente no `onStart()` da `MainActivity`.
+8. **MONITORAMENTO DE OPERAÇÕES EM TEMPO REAL (LIVE NOTIFICATIONS / TORRE DE CONTROLE):**
+   - Gestores (`admin`, `supervisor` ou permissão `monitorar_operacoes_ativas`) acompanham o progresso ao vivo de Separação, Entrada e Saída.
+   - No Android: Notificação contínua (`setOngoing(true)`) na cortina com barra de progresso nativa (`setProgress`), operador, início, ritmo e previsão, com auto-remoção 30s após concluir.
+   - No Desktop: Botão `[ 📊 Operações (X) ]` no cabeçalho com gaveta retrátil e cards com barra segmentada (estilo 99/delivery).
+
+---
+
+## 📱 10. Regra Mandatória: Distribuição & Atualização In-App do Aplicativo Android
+
+> [!CAUTION]
+> **PROIBIDO ALTERAR SEM AUTORIZAÇÃO EXPRESSA DO OPERADOR HUMANO.**
+> A especificação completa e detalhada deste fluxo reside em 👉 [`docs/regras/atualizacao-in-app-android.md`](./docs/regras/atualizacao-in-app-android.md).
+
+### 🚫 Restrições Rígidas para Atualização do App Android:
+1. **A VERSÃO RESIDE NO BINÁRIO COMPILADO (`versionCode`), NUNCA APENAS NO NOME DO ARQUIVO:**
+   - O Android compara exclusivamente o inteiro numérico `versionCode` carimbado dentro do arquivo `.apk` no momento da compilação pelo Gradle (`pInfo.getLongVersionCode()`).
+   - É expressamente proibido renomear arquivos no servidor achando que isso altera a versão interna do app.
+2. **COMPILAÇÃO NATIVA AUTOMATIZADA NO SERVIDOR:**
+   - O gestor gera novos APKs pelo botão `🔨 Compilar Novo APK no Servidor` em Gestão de Acessos. O backend atualiza o `build.gradle` com a versão antes de compilar com o Gradle Wrapper (`ApkBuildService.ts`).
+3. **PREVENÇÃO DE LOOPS E BLOQUEIO DE REPLAY NO WEBSOCKET:**
+   - Alertas do subtipo `VERSAO_APP_ATUALIZADA` nunca são adicionados ao histórico de replay do `WebSocketService.ts`, impedindo que reconexões de Wi-Fi disparem alertas repetitivos.
+   - O serviço nativo em segundo plano (`ConferCheckForegroundService.java`) e a `MainActivity.java` cancelam a notificação na cortina (`NOTIF_ID_ATUALIZACAO_APP = 99999`) assim que o app abre atualizado.
+4. **PADRÃO VISUAL RETRÁTIL NA TELA DE PARÂMETROS:**
+   - O card de Atualização do Aplicativo inicia colapsado e oculto por padrão, expandindo todo o conteúdo de compilação, importação e tabela de APKs exclusivamente ao clicar em `[ ℹ️ Ver detalhes e instruções ▼ ]`.
+5. **TABELA DE APKS COM VERSÃO FIXA E DOWNLOAD DIRETO:**
+   - As colunas de versão e código numérico na tabela são puramente informativas (badges fixas), sem inputs editáveis.
+   - Cada linha possui botão compacto `[ ⬇️ ]` para download direto do binário `.apk` físico pelo navegador.
+
 
 
 

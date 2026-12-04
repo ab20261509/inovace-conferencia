@@ -1,4 +1,5 @@
 import { ISeparacaoRepository } from '../../../domain/ports/ISeparacaoRepository.js';
+import { EstoqueEnderecoOperacionalService } from '../../services/EstoqueEnderecoOperacionalService.js';
 
 export interface AnularBipagemSeparacaoInput {
   bipId: string;
@@ -6,10 +7,13 @@ export interface AnularBipagemSeparacaoInput {
 }
 
 export class AnularBipagemSeparacaoUseCase {
-  constructor(private readonly separacaoRepo: ISeparacaoRepository) {}
+  constructor(
+    private readonly separacaoRepo: ISeparacaoRepository,
+    private readonly estoqueEnderecoService?: EstoqueEnderecoOperacionalService,
+  ) {}
 
   async execute(input: AnularBipagemSeparacaoInput): Promise<{ sucesso: boolean; mensagem: string }> {
-    const { bipId } = input;
+    const { bipId, usuario } = input;
 
     const bip = await this.separacaoRepo.anularBipagem(bipId);
     if (!bip) {
@@ -25,6 +29,21 @@ export class AnularBipagemSeparacaoUseCase {
           qtdSeparada: novaQtd,
           statusItem: novoStatus,
         });
+
+        if (this.estoqueEnderecoService) {
+          try {
+            await this.estoqueEnderecoService.estornarSeparacao({
+              codend: item.codend,
+              codprod: item.codprod,
+              controle: bip.lote || item.controle || null,
+              quantidade: bip.quantidade,
+              usuario,
+              ordemCarga: item.ordemCarga,
+            });
+          } catch (errEst: any) {
+            console.warn('[AnularBipagemSeparacao] Aviso ao estornar AD_SEPARADO na TGWEXP:', errEst.message);
+          }
+        }
       }
     }
 

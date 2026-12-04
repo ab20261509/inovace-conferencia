@@ -21,6 +21,8 @@ import { ModalDecidirDivergenciaN2 } from './ModalDecidirDivergenciaN2';
 import { ModalPesquisaLocalEstoque } from './ModalPesquisaLocalEstoque';
 import { ModalOcorrenciaSobra } from './ModalOcorrenciaSobra';
 import { ModalAssistenteDivergencias } from './ModalAssistenteDivergencias';
+
+const recebimentoApiService = new RecebimentoApiService();
 import { RecebimentoApiService } from '../../../infrastructure/api/RecebimentoApiService';
 
 export interface AbaDivergenciasViewProps {
@@ -2561,6 +2563,11 @@ export const AbaDivergenciasView: React.FC<AbaDivergenciasViewProps> = ({
           onExecutarSobraApi={onRegistrarOcorrenciaSobra}
           onExecutarDesmembramentoApi={onExecutarDesmembramento}
           onExecutarN3Api={onExecutarN3Api}
+          onExecutarDecisaoIncidenteApi={async (ocorrenciaId, acao) => {
+            await recebimentoApiService.atualizarOcorrencia(ocorrenciaId, {
+              status: acao === 'APROVAR' ? 'PENDENTE' : 'CANCELADO',
+            });
+          }}
         />
       )}
     </div>

@@ -69,6 +69,7 @@ export function GestaoAcessosPage() {
   const [paramN2Ativo, setParamN2Ativo] = useState<boolean>(true);
   const [paramShelfLifeDias, setParamShelfLifeDias] = useState<number>(90);
   const [loadingParametros, setLoadingParametros] = useState<boolean>(false);
+  const [paramIntegrarEnderecamentoSaida, setParamIntegrarEnderecamentoSaida] = useState<boolean>(false);
   const [salvandoParametro, setSalvandoParametro] = useState<boolean>(false);
   const [salvandoShelfLife, setSalvandoShelfLife] = useState<boolean>(false);
   const [descricoesAbertas, setDescricoesAbertas] = useState<{ n1: boolean; n2: boolean; shelfLife: boolean; versaoApp: boolean }>({
@@ -232,6 +233,11 @@ export function GestaoAcessosPage() {
             if (!isNaN(n) && n > 0) {
               setParamShelfLifeDias(n);
             }
+          }
+          if (params['enderecamento_integrar_separacao_saida']) {
+            setParamIntegrarEnderecamentoSaida(
+              String(params['enderecamento_integrar_separacao_saida'].valor).toLowerCase() === 'true',
+            );
           }
 
           // Carregar configuração de atualização do app Android
@@ -1503,6 +1509,55 @@ export function GestaoAcessosPage() {
                   <Loading mensagem="Carregando parâmetros operacionais..." />
                 ) : (
                   <div className="gestao-parametros-lista">
+                    {/* CARD: CRUZAMENTO ENDEREÇAMENTO x SEPARAÇÃO x SAÍDA */}
+                    <div className="gestao-parametro-card">
+                      <div className="gestao-parametro-header">
+                        <div className="gestao-parametro-info">
+                          <div className="gestao-parametro-titulo-row">
+                            <span className="gestao-parametro-icone">📍</span>
+                            <h4 className="gestao-parametro-titulo">
+                              Integração de Estoque de Endereços (TGWEXP) na Separação, Reabastecimento e Saída
+                            </h4>
+                            <span className={`badge-parametro-status ${paramIntegrarEnderecamentoSaida ? 'ativo' : 'inativo'}`}>
+                              {paramIntegrarEnderecamentoSaida ? '✓ Ativado' : '✕ Inativado'}
+                            </span>
+                          </div>
+                          <p className="gestao-parametro-resumo-curto">
+                            Quando ativado, valida lote e saldo no Picking na Separação (disparando reabastecimento automático se faltar), transfere Pulmão → Picking ao concluir reabastecimento e baixa AD_ESTOQUE/AD_SEPARADO ao finalizar a Conferência de Saída.
+                          </p>
+                        </div>
+                        <div className="gestao-parametro-toggle-wrapper">
+                          <label
+                            className="toggle-switch toggle-switch-lg"
+                            title="Ativar ou inativar cruzamento de estoque de endereços com Separação e Conferência de Saída"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={paramIntegrarEnderecamentoSaida}
+                              disabled={salvandoParametro}
+                              onChange={async (e) => {
+                                const novoValor = e.target.checked;
+                                try {
+                                  setSalvandoParametro(true);
+                                  await configSistemaService.salvarParametro(
+                                    'enderecamento_integrar_separacao_saida',
+                                    String(novoValor),
+                                    'Integração de estoque por endereço (TGWEXP) com Separação, Reabastecimento e Conferência de Saída',
+                                  );
+                                  setParamIntegrarEnderecamentoSaida(novoValor);
+                                } catch (err: any) {
+                                  alert(err?.response?.data?.error || err?.message || 'Erro ao salvar parâmetro.');
+                                } finally {
+                                  setSalvandoParametro(false);
+                                }
+                              }}
+                            />
+                            <span className="toggle-slider toggle-operacao" />
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+
                     {/* CARD 1: NÍVEL 1 */}
                     <div className="gestao-parametro-card">
                       <div className="gestao-parametro-header">

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { IGatewayPort } from '../../../domain/ports/IGatewayPort.js';
 import { ISeparacaoRepository } from '../../../domain/ports/ISeparacaoRepository.js';
+import { getLiveOperationsService } from '../../../infrastructure/websocket/LiveOperationsService.js';
 import {
   Separacao,
   SeparacaoItem,
@@ -30,9 +31,38 @@ export class IniciarSeparacaoUseCase {
     const existente = await this.separacaoRepo.buscarPorOrdemCarga(ordemCarga, 'EM_ANDAMENTO');
     if (existente) {
       const itensExistentes = await this.separacaoRepo.listarItens(existente.id);
+
+      // Notificar gerenciador de operações ativas
+      try {
+        const total = Number(itensExistentes.reduce((acc, i) => acc + Number(i.qtdEsperada || 0), 0).toFixed(2)) || 1;
+        const bipados = Number(itensExistentes.reduce((acc, i) => acc + Number(i.qtdSeparada || 0), 0).toFixed(2));
+        getLiveOperationsService().iniciarOperacao({
+          id: `SEP-${ordemCarga}`,
+          modulo: 'SEPARACAO',
+          documento: `Separação: Carga #${ordemCarga}`,
+          operador: existente.usuario || usuario,
+          totalItens: total,
+          itensBipados: bipados,
+          iniciadoEm: existente.criadoEm,
+        });
+      } catch (err: any) {
+        console.warn('[Separação] Aviso ao registrar live op recuperada:', err.message);
+      }
+
       return {
         separacao: existente,
         itens: itensExistentes,
+        recuperada: true,
+      };
+    }
+
+    // 1.1 Se a carga já foi finalizada, retornar a sessão existente para consulta/visualização
+    const finalizada = await this.separacaoRepo.buscarPorOrdemCarga(ordemCarga, 'FINALIZADA');
+    if (finalizada) {
+      const itensFinalizados = await this.separacaoRepo.listarItens(finalizada.id);
+      return {
+        separacao: finalizada,
+        itens: itensFinalizados,
         recuperada: true,
       };
     }
@@ -288,6 +318,21 @@ WHERE VOA.CODPROD IN (${codprods.join(',')})
     };
 
     await this.separacaoRepo.criarSeparacao(novaSeparacao, itens);
+
+    // Notificar gerenciador de operações em tempo real
+    try {
+      getLiveOperationsService().iniciarOperacao({
+        id: `SEP-${ordemCarga}`,
+        modulo: 'SEPARACAO',
+        documento: `Separação: Carga #${ordemCarga}`,
+        operador: usuario,
+        totalItens: Number(itens.reduce((acc, i) => acc + Number(i.qtdEsperada || 0), 0).toFixed(2)) || 1,
+        itensBipados: 0,
+        iniciadoEm: agora,
+      });
+    } catch (err: any) {
+      console.warn('[Separação] Aviso ao registrar live op nova:', err.message);
+    }
 
     // 3. Atualizar status da Ordem de Carga no Sankhya ERP para 'E' (Em Separação)
     await this.atualizarStatusCargaSankhya(ordemCarga, 'E', correlationId);

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { IConferenciaEntradaRepository } from '../../../domain/ports/IConferenciaEntradaRepository.js';
 import { IConfiguracaoSistemaRepository } from '../../../domain/ports/IConfiguracaoSistemaRepository.js';
 import { IGatewayPort } from '../../../domain/ports/IGatewayPort.js';
+import { getLiveOperationsService } from '../../../infrastructure/websocket/LiveOperationsService.js';
 import {
   SessaoConferenciaEntrada,
   StatusConferenciaEntrada,
@@ -148,6 +149,22 @@ export class IniciarConferenciaEntradaUseCase {
       }
 
       await this.conferenciaRepo.salvarSessao(novaSessao);
+
+      try {
+        const doc = novaSessao.numnota ? `Entrada: NF #${novaSessao.numnota}` : `Entrada: Nota(s) ${novaSessao.nunotas.join(', ')}`;
+        getLiveOperationsService().iniciarOperacao({
+          id: `ENT-${novaSessao.id}`,
+          modulo: 'CONFERENCIA',
+          documento: doc,
+          operador: novaSessao.conferente || input.conferente || 'Operador',
+          totalItens: novaSessao.nunotas.length || 1,
+          itensBipados: 0,
+          iniciadoEm: novaSessao.criadoEm,
+        });
+      } catch (err: any) {
+        console.warn('[Entrada] Aviso ao registrar live op:', err.message);
+      }
+
       return novaSessao;
     } else {
       // 3. Nenhuma sessão ativa: verificar se já existe uma sessão concluída que cobre todas as notas solicitadas
@@ -185,6 +202,22 @@ export class IniciarConferenciaEntradaUseCase {
       };
 
       await this.conferenciaRepo.salvarSessao(novaSessao);
+
+      try {
+        const doc = novaSessao.numnota ? `Entrada: NF #${novaSessao.numnota}` : `Entrada: Nota(s) ${novaSessao.nunotas.join(', ')}`;
+        getLiveOperationsService().iniciarOperacao({
+          id: `ENT-${novaSessao.id}`,
+          modulo: 'CONFERENCIA',
+          documento: doc,
+          operador: novaSessao.conferente || input.conferente || 'Operador',
+          totalItens: novaSessao.nunotas.length || 1,
+          itensBipados: 0,
+          iniciadoEm: novaSessao.criadoEm,
+        });
+      } catch (err: any) {
+        console.warn('[Entrada] Aviso ao registrar live op:', err.message);
+      }
+
       return novaSessao;
     }
 
@@ -245,6 +278,22 @@ export class IniciarConferenciaEntradaUseCase {
     sessaoParaUsar.statusPorNotaJson = JSON.stringify(sessaoParaUsar.statusPorNota);
 
     await this.conferenciaRepo.salvarSessao(sessaoParaUsar);
+
+    try {
+      const doc = sessaoParaUsar.numnota ? `Entrada: NF #${sessaoParaUsar.numnota}` : `Entrada: Nota(s) ${sessaoParaUsar.nunotas.join(', ')}`;
+      getLiveOperationsService().iniciarOperacao({
+        id: `ENT-${sessaoParaUsar.id}`,
+        modulo: 'CONFERENCIA',
+        documento: doc,
+        operador: sessaoParaUsar.conferente || input.conferente || 'Operador',
+        totalItens: sessaoParaUsar.nunotas.length || 1,
+        itensBipados: 0,
+        iniciadoEm: sessaoParaUsar.criadoEm,
+      });
+    } catch (err: any) {
+      console.warn('[Entrada] Aviso ao registrar live op recuperada:', err.message);
+    }
+
     return sessaoParaUsar;
   }
 }

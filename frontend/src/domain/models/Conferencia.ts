@@ -7,7 +7,7 @@ export interface PedidoConferencia {
   usuarioConferente: string | null;
   nroUnico: number;
   statusConferencia: string;
-  statusSeparacao?: 'SEPARADO' | 'EM_ANDAMENTO' | 'PENDENTE' | null;
+  statusSeparacao?: 'SEPARADO' | 'PARCIAL' | 'AGUARDANDO_REABASTECIMENTO' | 'EM_ANDAMENTO' | 'PENDENTE' | null;
   rotaEntrega: string | null;
   transportadora: string | null;
   ordemCarga: number | null;
@@ -47,7 +47,7 @@ export interface ConferenciaIniciada {
   tipMov: string;
   vendedor: string;
   parceiro: string;
-  statusSeparacao?: 'SEPARADO' | 'EM_ANDAMENTO' | 'PENDENTE' | null;
+  statusSeparacao?: 'SEPARADO' | 'PARCIAL' | 'AGUARDANDO_REABASTECIMENTO' | 'EM_ANDAMENTO' | 'PENDENTE' | null;
   obsPedido?: string | null;
   /** 'S' quando o Sankhya identificou início de recontagem */
   isRecontagem?: string;

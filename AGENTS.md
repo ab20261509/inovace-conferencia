@@ -35,5 +35,21 @@ Consulte o arquivo principal de regras em [`GEMINI.md`](./GEMINI.md).
    - Busca de produtos estritamente numérica sem varredura aberta de `LIKE '%N%'` em referências para evitar falsos positivos. Códigos de barras resolvidos exclusivamente em `TGFBAR` (`CODBARRA` não existe em `TGFPRO`).
    - Ordem das abas: `📍 Por Endereço` (1ª com filtros analíticos), `📦 Por Produto` (2ª com banner de contexto e saldos), `🕒 Histórico` (3ª com log auditável).
    - Especificação detalhada em [`docs/regras/modulo-enderecamento-wms.md`](./docs/regras/modulo-enderecamento-wms.md). Proibido alterar sem autorização.
+9. **MECANISMO DE ALERTAS EM TEMPO REAL & NOTIFICAÇÕES ANDROID (INTRANET ON-PREMISE):**
+   - Operação 100% On-Premise sem dependência de internet ou nuvem externa (Firebase/FCM); conexão direta via WebSocket nativo (`/ws-alertas`) na mesma porta do BFF.
+   - Alertas com app fechado e tela apagada garantidos via `ConferCheckForegroundService` nativo (Java/OkHttp) com notificação fixa discreta na cortina e auto-inicialização no boot (`BootReceiver`).
+   - Compatibilidade total com Android 10 (Galaxy Tab / API 29): `FOREGROUND_SERVICE_TYPE_DATA_SYNC`, isenção de otimização de bateria contra Samsung Doze Mode e inicialização no `onStart()`.
+   - Indicador de status minimalista no cabeçalho: estritamente uma bolinha pulsante colorida (🟢 Conectado, 🟡 Reconectando, 🔴 Desconectado), sem textos estáticos.
+   - Supervisores e administradores (`gerenciar_acessos`) recebem todos os alertas operacionais de qualquer módulo com entrega garantida.
+   - Monitoramento contínuo em tempo real (Live Notifications / Torre de Controle): gestores com `monitorar_operacoes_ativas` acompanham o progresso de Separação, Entrada e Saída ao vivo no Desktop (gaveta retrátil com barras segmentadas estilo 99) e no Android (notificação na cortina com `setProgress` contínuo).
+   - Lembrete/Cobrança automática em reabastecimentos recorrentes quando a tarefa já estiver aberta.
+   - Especificação detalhada em [`docs/regras/mecanismo-alertas-notificacoes-android.md`](./docs/regras/mecanismo-alertas-notificacoes-android.md). Proibido alterar sem autorização.
+10. **DISTRIBUIÇÃO & ATUALIZAÇÃO IN-APP DO APLICATIVO ANDROID:**
+   - A versão do app reside exclusivamente no inteiro numérico `versionCode` carimbado dentro do binário compilado pelo Gradle (`pInfo.getLongVersionCode()`), nunca apenas no nome do arquivo.
+   - Compilação automatizada via Gradle Wrapper pelo botão `🔨 Compilar Novo APK no Servidor` em Gestão de Acessos (`ApkBuildService.ts`), atualizando o `build.gradle` antes de compilar.
+   - Prevenção de loops: alertas `VERSAO_APP_ATUALIZADA` nunca entram no histórico de replay do WebSocket. O serviço nativo (`ConferCheckForegroundService.java`) e a `MainActivity.java` limpam a notificação da cortina (`NOTIF_ID_ATUALIZACAO_APP = 99999`) na abertura.
+   - Card de atualização inicia colapsado e oculto por padrão, expandindo ao clicar em `[ ℹ️ Ver detalhes e instruções ▼ ]`.
+   - Tabela exibe badges informativas fixas de versão e botão compacto `[ ⬇️ ]` para download direto.
+   - Especificação detalhada em [`docs/regras/atualizacao-in-app-android.md`](./docs/regras/atualizacao-in-app-android.md). Proibido alterar sem autorização.
 
 

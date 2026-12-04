@@ -91,7 +91,7 @@ export class ConferenciaEntradaController {
   async iniciar(req: Request, res: Response): Promise<void> {
     try {
       const { nunotas, nivel } = req.body;
-      const conferente = (req as any).user?.username || (req as any).username || 'Operador';
+      const conferente = req.username || (req as any).user?.username || (req as any).username || 'Operador';
 
       const sessao = await this.iniciarConferenciaUseCase.execute({
         nunotas: Array.isArray(nunotas) ? nunotas.map(Number) : [],
@@ -110,7 +110,7 @@ export class ConferenciaEntradaController {
     try {
       const conferenciaId = req.params.id;
       const { codigo, quantidade, nivel, lote, validade, fabricacao, nunota } = req.body;
-      const conferente = (req as any).user?.username || (req as any).username || 'Operador';
+      const conferente = req.username || (req as any).user?.username || (req as any).username || 'Operador';
 
       const resultado = await this.registrarBipagemUseCase.execute(
         {

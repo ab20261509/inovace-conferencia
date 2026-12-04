@@ -1,6 +1,7 @@
 import { IGatewayPort } from '../../../../domain/ports/IGatewayPort.js';
 import { IPermissoesRepository } from '../../../../domain/ports/IPermissoesRepository.js';
 import { CONFERENCIA_CLIENT_EVENTS } from '../shared/clientEvents.js';
+import { getLiveOperationsService } from '../../../../infrastructure/websocket/LiveOperationsService.js';
 
 export interface SalvarItemConferidoInput {
   numConf: string;
@@ -121,6 +122,18 @@ WHERE ITE.NUNOTA = ${Number(input.nuNota)}
       correlationId,
       'mgecom',
     );
+
+    // Atualizar progresso em tempo real da Conferência de Saída para gestores
+    try {
+      const liveOps = getLiveOperationsService();
+      const op = liveOps.obterOperacoesAtivas().find((o) => o.id === `SAI-${input.numConf}`);
+      const qtdAdicionada = Number(String(input.qtdConf || '1').replace(',', '.')) || 1;
+      const atual = Number(((op ? op.itensBipados : 0) + qtdAdicionada).toFixed(2));
+      const total = op ? Math.max(atual, op.totalItens) : atual;
+      liveOps.atualizarProgresso(`SAI-${input.numConf}`, atual, total, input.usuario);
+    } catch (err: any) {
+      console.warn('[Saída] Aviso ao atualizar live op:', err.message);
+    }
 
     return { resultado: response.responseBody };
   }

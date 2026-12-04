@@ -7,6 +7,9 @@ import { DesenderecarProdutoUseCase } from '../../../application/use-cases/ender
 import { ListarHistoricoEnderecamentoUseCase } from '../../../application/use-cases/enderecamento/ListarHistoricoEnderecamentoUseCase.js';
 import { ListarEnderecosAnaliticoUseCase } from '../../../application/use-cases/enderecamento/ListarEnderecosAnaliticoUseCase.js';
 import { CadastrarProdutoEnderecoUseCase } from '../../../application/use-cases/enderecamento/CadastrarProdutoEnderecoUseCase.js';
+import { AtualizarEnderecoWmsUseCase } from '../../../application/use-cases/enderecamento/AtualizarEnderecoWmsUseCase.js';
+import { MovimentarEstoqueEnderecoUseCase } from '../../../application/use-cases/enderecamento/MovimentarEstoqueEnderecoUseCase.js';
+import { ListarDivergenciasEstoqueUseCase } from '../../../application/use-cases/enderecamento/ListarDivergenciasEstoqueUseCase.js';
 
 export class EnderecamentoController {
   constructor(
@@ -18,6 +21,7 @@ export class EnderecamentoController {
     private readonly listarHistoricoEnderecamentoUseCase: ListarHistoricoEnderecamentoUseCase,
     private readonly listarEnderecosAnaliticoUseCase: ListarEnderecosAnaliticoUseCase,
     private readonly cadastrarProdutoEnderecoUseCase: CadastrarProdutoEnderecoUseCase,
+    private readonly atualizarEnderecoWmsUseCase?: AtualizarEnderecoWmsUseCase,
   ) {}
 
   async listarAnalitico(req: Request, res: Response): Promise<void> {
@@ -195,6 +199,67 @@ export class EnderecamentoController {
     } catch (err: any) {
       console.error('[EnderecamentoController] Erro ao listar histórico:', err);
       res.status(500).json({ error: err.message || 'Erro ao listar histórico de endereçamento.' });
+    }
+  }
+
+  async atualizarEndereco(req: Request, res: Response): Promise<void> {
+    try {
+      const codend = Number(req.params.codend || req.body?.codend);
+      const ativo = Boolean(req.body?.ativo);
+      const picking = Boolean(req.body?.picking);
+      const usuario = (req as any).usuario?.nome || (req as any).user?.nome || 'Sistema';
+
+      const useCase =
+        this.atualizarEnderecoWmsUseCase ??
+        new AtualizarEnderecoWmsUseCase(
+          (this.desenderecarProdutoUseCase as any).gateway,
+          (this.desenderecarProdutoUseCase as any).enderecamentoRepo,
+        );
+
+      const resultado = await useCase.execute({ codend, ativo, picking, usuario });
+      res.json(resultado);
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao atualizar endereço.' });
+    }
+  }
+
+  async movimentarEstoque(req: Request, res: Response): Promise<void> {
+    try {
+      const { codend, codprod, controle, tipoOperacao, quantidade, motivo } = req.body || {};
+      const usuario = (req as any).usuario?.nome || (req as any).user?.nome || 'Sistema';
+
+      const useCase = new MovimentarEstoqueEnderecoUseCase(
+        (this.desenderecarProdutoUseCase as any).gateway,
+        (this.desenderecarProdutoUseCase as any).enderecamentoRepo,
+      );
+
+      const resultado = await useCase.execute({
+        codend: Number(codend),
+        codprod: Number(codprod),
+        controle: controle ?? null,
+        tipoOperacao,
+        quantidade: Number(quantidade),
+        motivo,
+        usuario,
+      });
+
+      res.json(resultado);
+    } catch (err: any) {
+      res.status(400).json({ error: err?.message || 'Erro ao movimentar estoque do endereço.' });
+    }
+  }
+
+  async listarDivergencias(req: Request, res: Response): Promise<void> {
+    try {
+      const limite = req.query.limite ? Number(req.query.limite) : 100;
+      const useCase = new ListarDivergenciasEstoqueUseCase(
+        (this.desenderecarProdutoUseCase as any).gateway,
+      );
+      const divergencias = await useCase.execute(limite);
+      res.json({ divergencias });
+    } catch (err: any) {
+      console.error('[EnderecamentoController] Erro ao listar divergências:', err);
+      res.status(500).json({ error: err?.message || 'Erro ao listar divergências de estoque.' });
     }
   }
 }

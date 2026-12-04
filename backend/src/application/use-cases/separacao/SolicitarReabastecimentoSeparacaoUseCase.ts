@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ISeparacaoRepository } from '../../../domain/ports/ISeparacaoRepository.js';
 import { IReabastecimentoRepository } from '../../../domain/ports/IReabastecimentoRepository.js';
 import { TarefaReabastecimento } from '../../../domain/entities/Reabastecimento.js';
+import { getWebSocketService } from '../../../infrastructure/websocket/WebSocketService.js';
 
 export interface SolicitarReabastecimentoInput {
   separacaoId: string;
@@ -109,6 +110,60 @@ export class SolicitarReabastecimentoSeparacaoUseCase {
 
     if (novasTarefas.length > 0) {
       await this.reabastecimentoRepo.criarTarefasEmLote(novasTarefas);
+
+      // Notificar equipe de empilhadeira e supervisores via WebSocket em tempo real
+      try {
+        const wsService = getWebSocketService();
+        wsService.emitirAlerta(
+          {
+            modulo: 'REABASTECIMENTO',
+            subtipo: 'SOLICITACAO_CRIADA',
+            titulo: `🚜 Nova Solicitação de Pulmão (Carga ${separacao.ordemCarga})`,
+            mensagem: `${novasTarefas.length} produto(s) solicitado(s) por ${usuario}. Picking aguardando reposição.`,
+            prioridade: 'ALTA',
+            dados: {
+              separacaoId: separacao.id,
+              ordemCarga: separacao.ordemCarga,
+              totalTarefas: novasTarefas.length,
+              solicitadoPor: usuario,
+            },
+          },
+          {
+            perfis: ['reabastecimento', 'gerenciar_acessos', 'admin', 'supervisor'],
+          },
+        );
+      } catch (err: any) {
+        console.warn(`[SolicitarReabastecimento] Falha ao emitir alerta WebSocket: ${err.message}`);
+      }
+    } else {
+      // Reenviar alerta como Lembrete/Cobrança se o operador clicou novamente
+      try {
+        const tarefasAtivas = tarefasExistentes.filter((t) =>
+          ['PENDENTE', 'VERIFICAR_ESTOQUE', 'EM_ANDAMENTO', 'FALTA_PULMAO'].includes(t.status),
+        );
+        const wsService = getWebSocketService();
+        wsService.emitirAlerta(
+          {
+            modulo: 'REABASTECIMENTO',
+            subtipo: 'LEMBRETE_REABASTECIMENTO',
+            titulo: `⏰ Cobrança de Reabastecimento (Carga ${separacao.ordemCarga})`,
+            mensagem: `${usuario} está aguardando reabastecimento de ${tarefasAtivas.length} produto(s) na separação da Carga ${separacao.ordemCarga}.`,
+            prioridade: 'ALTA',
+            dados: {
+              separacaoId: separacao.id,
+              ordemCarga: separacao.ordemCarga,
+              totalTarefas: tarefasAtivas.length,
+              solicitadoPor: usuario,
+              isLembrete: true,
+            },
+          },
+          {
+            perfis: ['reabastecimento', 'gerenciar_acessos', 'admin', 'supervisor'],
+          },
+        );
+      } catch (err: any) {
+        console.warn(`[SolicitarReabastecimento] Falha ao emitir alerta de cobrança WebSocket: ${err.message}`);
+      }
     }
 
     // Colocar status da separação como AGUARDANDO_REABASTECIMENTO

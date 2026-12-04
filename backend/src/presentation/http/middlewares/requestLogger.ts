@@ -17,6 +17,12 @@ export function requestLoggerMiddleware(req: Request, res: Response, next: NextF
       statusCode: res.statusCode,
       duration: `${duration}ms`,
       userId: req.userId || 'anonymous',
+      ...(res.statusCode >= 400
+        ? {
+            ip: req.ip || req.socket?.remoteAddress,
+            userAgent: req.headers['user-agent'],
+          }
+        : {}),
     };
 
     if (res.statusCode >= 400) {

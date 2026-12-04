@@ -258,94 +258,117 @@ WHERE (VOA.ATIVO IS NULL OR VOA.ATIVO = 'S')
     }> = [];
 
     if (codprod) {
-      const sqlChecagemPrevia = `
+      try {
+        const sqlChecagemPrevia = `
 SELECT
     ITE.SEQUENCIA,
     ITE.CODPROD,
     NVL(ITE.QTDNEG, 0) AS QTDNEG,
     ITE.CONTROLE,
-    ITE.DTVAL,
-    ITE.DTFABRICACAO
+    TO_CHAR((
+      SELECT MAX(EST.DTVAL)
+      FROM TGFEST EST
+      WHERE EST.CODPROD = ITE.CODPROD
+        AND EST.CONTROLE = ITE.CONTROLE
+        AND EST.CODEMP = CAB.CODEMP
+        AND EST.TIPO = 'P'
+        AND EST.CODPARC = 0
+    ), 'DD/MM/YYYY') AS DTVAL,
+    TO_CHAR((
+      SELECT MAX(EST.DTFABRICACAO)
+      FROM TGFEST EST
+      WHERE EST.CODPROD = ITE.CODPROD
+        AND EST.CONTROLE = ITE.CONTROLE
+        AND EST.CODEMP = CAB.CODEMP
+        AND EST.TIPO = 'P'
+        AND EST.CODPARC = 0
+    ), 'DD/MM/YYYY') AS DTFABRICACAO
 FROM TGFITE ITE
+INNER JOIN TGFCAB CAB ON CAB.NUNOTA = ITE.NUNOTA
 WHERE ITE.NUNOTA = ${nunota} AND ITE.CODPROD = ${codprod}
 ORDER BY ITE.SEQUENCIA
-      `.trim();
+        `.trim();
 
-      const respChecagem = await this.gateway.serviceCall<any>(
-        'DbExplorerSP.executeQuery',
-        { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sqlChecagemPrevia } },
-        correlationId
-      );
+        const respChecagem = await this.gateway.serviceCall<any>(
+          'DbExplorerSP.executeQuery',
+          { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sqlChecagemPrevia } },
+          correlationId
+        );
 
-      const rowsPre: any[] = respChecagem?.responseBody?.rows || [];
-      const fieldsPre: any[] = respChecagem?.responseBody?.fieldsMetadata || [];
-      const fieldIndexPre: Record<string, number> = {};
-      fieldsPre.forEach((f: any, idx: number) => {
-        fieldIndexPre[f.name.toUpperCase()] = idx;
-      });
+        const rowsPre: any[] = respChecagem?.responseBody?.rows || [];
+        const fieldsPre: any[] = respChecagem?.responseBody?.fieldsMetadata || [];
+        const fieldIndexPre: Record<string, number> = {};
+        fieldsPre.forEach((f: any, idx: number) => {
+          fieldIndexPre[f.name.toUpperCase()] = idx;
+        });
 
-      const itensPreExistentes = rowsPre.map((r) => ({
-        sequencia: Number(r[fieldIndexPre['SEQUENCIA']]),
-        controle: r[fieldIndexPre['CONTROLE']] ? String(r[fieldIndexPre['CONTROLE']]).trim() : undefined,
-        qtdneg: Number(r[fieldIndexPre['QTDNEG']] || 0),
-        dtval: r[fieldIndexPre['DTVAL']] ? String(r[fieldIndexPre['DTVAL']]).trim() : undefined,
-        dtfabricacao: r[fieldIndexPre['DTFABRICACAO']] ? String(r[fieldIndexPre['DTFABRICACAO']]).trim() : undefined,
-      }));
+        const itensPreExistentes = rowsPre.map((r) => ({
+          sequencia: Number(r[fieldIndexPre['SEQUENCIA']]),
+          controle: r[fieldIndexPre['CONTROLE']] ? String(r[fieldIndexPre['CONTROLE']]).trim() : undefined,
+          qtdneg: Number(r[fieldIndexPre['QTDNEG']] || 0),
+          dtval: r[fieldIndexPre['DTVAL']] ? String(r[fieldIndexPre['DTVAL']]).trim() : undefined,
+          dtfabricacao: r[fieldIndexPre['DTFABRICACAO']] ? String(r[fieldIndexPre['DTFABRICACAO']]).trim() : undefined,
+        }));
 
-      // Se a nota já possuir linhas suficientes para comportar as frações solicitadas:
-      if (itensPreExistentes.length >= input.lotes.length && input.lotes.length > 1) {
-        const indicesUsados = new Set<number>();
-        let todasBateram = true;
+        // Se a nota já possuir linhas suficientes para comportar as frações solicitadas:
+        if (itensPreExistentes.length >= input.lotes.length && input.lotes.length > 1) {
+          const indicesUsados = new Set<number>();
+          let todasBateram = true;
 
-        for (const fracao of input.lotes) {
-          let qtdSankhyaEsperada = Number(fracao.qtd);
-          if (fatorVolume > 1) {
-            if (operacaoVolume === 'M') {
-              qtdSankhyaEsperada = Number((Number(fracao.qtd) / fatorVolume).toFixed(6));
-            } else if (operacaoVolume === 'D') {
-              qtdSankhyaEsperada = Number((Number(fracao.qtd) * fatorVolume).toFixed(6));
+          for (const fracao of input.lotes) {
+            let qtdSankhyaEsperada = Number(fracao.qtd);
+            if (fatorVolume > 1) {
+              if (operacaoVolume === 'M') {
+                qtdSankhyaEsperada = Number((Number(fracao.qtd) / fatorVolume).toFixed(6));
+              } else if (operacaoVolume === 'D') {
+                qtdSankhyaEsperada = Number((Number(fracao.qtd) * fatorVolume).toFixed(6));
+              }
+            }
+
+            const loteEsperado = (fracao.lote || '').trim().toUpperCase();
+            const valEsperada = normalizarDataComp(fracao.dtval);
+            const fabEsperada = normalizarDataComp(fracao.dtfab);
+
+            // Procura linha correspondente com os 4 campos idênticos (Lote, Qtd, Validade e Fabricação)
+            const idxMatch = itensPreExistentes.findIndex((it, idx) => {
+              if (indicesUsados.has(idx)) return false;
+              const loteRow = (it.controle || '').trim().toUpperCase();
+              const valRow = normalizarDataComp(it.dtval);
+              const fabRow = normalizarDataComp(it.dtfabricacao);
+              const diffQtd = Math.abs(it.qtdneg - qtdSankhyaEsperada);
+
+              const loteOk = loteRow === loteEsperado;
+              const qtdOk = diffQtd < 0.0001;
+              const valOk = valRow === valEsperada;
+              const fabOk = fabRow === fabEsperada;
+
+              return loteOk && qtdOk && valOk && fabOk;
+            });
+
+            if (idxMatch !== -1) {
+              indicesUsados.add(idxMatch);
+            } else {
+              todasBateram = false;
+              break;
             }
           }
 
-          const loteEsperado = (fracao.lote || '').trim().toUpperCase();
-          const valEsperada = normalizarDataComp(fracao.dtval);
-          const fabEsperada = normalizarDataComp(fracao.dtfab);
-
-          // Procura linha correspondente com os 4 campos idênticos (Lote, Qtd, Validade e Fabricação)
-          const idxMatch = itensPreExistentes.findIndex((it, idx) => {
-            if (indicesUsados.has(idx)) return false;
-            const loteRow = (it.controle || '').trim().toUpperCase();
-            const valRow = normalizarDataComp(it.dtval);
-            const fabRow = normalizarDataComp(it.dtfabricacao);
-            const diffQtd = Math.abs(it.qtdneg - qtdSankhyaEsperada);
-
-            const loteOk = loteRow === loteEsperado;
-            const qtdOk = diffQtd < 0.0001;
-            const valOk = valRow === valEsperada;
-            const fabOk = fabRow === fabEsperada;
-
-            return loteOk && qtdOk && valOk && fabOk;
-          });
-
-          if (idxMatch !== -1) {
-            indicesUsados.add(idxMatch);
-          } else {
-            todasBateram = false;
-            break;
+          if (todasBateram && indicesUsados.size === input.lotes.length) {
+            jaDesmembradoNoSankhya = true;
+            itensTGFITE = itensPreExistentes.map((it) => ({
+              sequencia: it.sequencia,
+              controle: it.controle,
+              qtdneg: it.qtdneg,
+            }));
+            console.log(
+              `[ExecutarDesmembramentoItemUseCase] ✓ Desmembramento já existente no Sankhya detectado via TGFITE (NUNOTA=${nunota}, CODPROD=${codprod}, ${input.lotes.length} frações). Pulando CACSP.desmembrarItem.`
+            );
           }
         }
-
-        if (todasBateram && indicesUsados.size === input.lotes.length) {
-          jaDesmembradoNoSankhya = true;
-          itensTGFITE = itensPreExistentes.map((it) => ({
-            sequencia: it.sequencia,
-            controle: it.controle,
-            qtdneg: it.qtdneg,
-          }));
-          console.log(
-            `[ExecutarDesmembramentoItemUseCase] ✓ Desmembramento já existente no Sankhya detectado via TGFITE (NUNOTA=${nunota}, CODPROD=${codprod}, ${input.lotes.length} frações). Pulando CACSP.desmembrarItem.`
-          );
-        }
+      } catch (errChecagem: any) {
+        console.warn(
+          `[ExecutarDesmembramentoItemUseCase] Aviso na pré-verificação de idempotência (prosseguindo com CACSP.desmembrarItem): ${errChecagem?.message}`
+        );
       }
     }
 

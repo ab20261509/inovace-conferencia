@@ -5,6 +5,7 @@ import { IGatewayPort } from '../../../domain/ports/IGatewayPort.js';
 import {
   OcorrenciaConferenciaEntrada,
   TipoOcorrenciaEntrada,
+  StatusOcorrenciaEntrada,
   OrigemOcorrenciaEntrada,
 } from '../../../domain/entities/OcorrenciaConferenciaEntrada.js';
 
@@ -24,6 +25,7 @@ export interface RegistrarOcorrenciaEntradaInput {
   codlocalDestino?: number;
   fotos?: string[];
   jaBipado?: boolean;
+  status?: StatusOcorrenciaEntrada;
   origem?: OrigemOcorrenciaEntrada;
   criadoPor?: string;
 }
@@ -99,6 +101,13 @@ export class RegistrarOcorrenciaEntradaUseCase {
       codlocalFinal = input.tipo === 'VALIDADE_PROXIMA' ? 95 : 99;
     }
 
+    const origemFinal = input.origem || 'COLETOR';
+    const ehIncidenteColetor =
+      origemFinal === 'COLETOR' &&
+      ['VENCIDO', 'VALIDADE_PROXIMA', 'AVARIA', 'PRODUTO_TROCADO'].includes(input.tipo);
+    const statusFinal: StatusOcorrenciaEntrada =
+      input.status || (ehIncidenteColetor ? 'AGUARDANDO_APROVACAO' : 'PENDENTE');
+
     const agora = new Date().toISOString();
     const novaOcorrencia: OcorrenciaConferenciaEntrada = {
       id: randomUUID(),
@@ -117,8 +126,8 @@ export class RegistrarOcorrenciaEntradaUseCase {
       codlocalDestino: codlocalFinal,
       fotos: input.fotos || [],
       jaBipado: input.jaBipado,
-      status: 'PENDENTE',
-      origem: input.origem || 'COLETOR',
+      status: statusFinal,
+      origem: origemFinal,
       criadoPor: input.criadoPor || 'SISTEMA',
       criadoEm: agora,
       atualizadoEm: agora,

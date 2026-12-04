@@ -88,6 +88,7 @@ import { RegistrarOcorrenciaSobraUseCase } from './application/use-cases/recebim
 import { IniciarConferenciaUseCase } from './application/use-cases/conferencias/ciclo-vida/IniciarConferenciaUseCase.js';
 import { ExcluirConferenciaUseCase } from './application/use-cases/conferencias/ciclo-vida/ExcluirConferenciaUseCase.js';
 import { FinalizarConferenciaUseCase } from './application/use-cases/conferencias/ciclo-vida/FinalizarConferenciaUseCase.js';
+import { EstoqueEnderecoOperacionalService } from './application/services/EstoqueEnderecoOperacionalService.js';
 import { CortarNotaUseCase } from './application/use-cases/conferencias/ciclo-vida/CortarNotaUseCase.js';
 
 // Presentation (Controllers + Middleware)
@@ -287,7 +288,16 @@ export async function buildApp(customClient?: Client): Promise<Application> {
   const getProdutosDivergentesUseCase = new GetProdutosDivergentesUseCase(gatewayAdapter);
   const salvarVolumeUseCase = new SalvarVolumeUseCase(gatewayAdapter);
   const excluirItemConferidoUseCase = new ExcluirItemConferidoUseCase(gatewayAdapter);
-  const finalizarConferenciaUseCase = new FinalizarConferenciaUseCase(gatewayAdapter);
+  const enderecamentoRepo = new LibsqlEnderecamentoRepository(dbClient);
+  const estoqueEnderecoOperacionalService = new EstoqueEnderecoOperacionalService(
+    gatewayAdapter,
+    enderecamentoRepo,
+    configSistemaRepo,
+  );
+  const finalizarConferenciaUseCase = new FinalizarConferenciaUseCase(
+    gatewayAdapter,
+    estoqueEnderecoOperacionalService,
+  );
   const cortarNotaUseCase = new CortarNotaUseCase(gatewayAdapter);
   const verificarExcluidosUseCase = new VerificarExcluidosUseCase(gatewayAdapter);
 
@@ -389,12 +399,18 @@ export async function buildApp(customClient?: Client): Promise<Application> {
   const iniciarSeparacaoUseCase = new IniciarSeparacaoUseCase(gatewayAdapter, separacaoRepo);
   const obterSeparacaoUseCase = new ObterSeparacaoUseCase(separacaoRepo);
   const sincronizarItensSeparacaoUseCase = new SincronizarItensSeparacaoUseCase(gatewayAdapter, separacaoRepo);
+  const solicitarReabastecimentoUseCase = new SolicitarReabastecimentoSeparacaoUseCase(separacaoRepo, reabastecimentoRepo);
   const registrarBipagemSeparacaoUseCase = new RegistrarBipagemSeparacaoUseCase(
     separacaoRepo,
     configSistemaRepo,
     gatewayAdapter,
+    estoqueEnderecoOperacionalService,
+    solicitarReabastecimentoUseCase,
   );
-  const anularBipagemSeparacaoUseCase = new AnularBipagemSeparacaoUseCase(separacaoRepo);
+  const anularBipagemSeparacaoUseCase = new AnularBipagemSeparacaoUseCase(
+    separacaoRepo,
+    estoqueEnderecoOperacionalService,
+  );
   const finalizarSeparacaoUseCase = new FinalizarSeparacaoUseCase(
     separacaoRepo,
     sincronizarItensSeparacaoUseCase,
@@ -404,7 +420,6 @@ export async function buildApp(customClient?: Client): Promise<Application> {
   const atualizarEnderecoProdutoUseCase = new AtualizarEnderecoProdutoUseCase(gatewayAdapter, separacaoRepo);
   const registrarFaltaItemUseCase = new RegistrarFaltaItemUseCase(separacaoRepo);
   const resolverFaltaSeparacaoUseCase = new ResolverFaltaSeparacaoUseCase(separacaoRepo);
-  const solicitarReabastecimentoUseCase = new SolicitarReabastecimentoSeparacaoUseCase(separacaoRepo, reabastecimentoRepo);
 
   const separacaoController = new SeparacaoController(
     listarCargasPendentesUseCase,
@@ -423,7 +438,11 @@ export async function buildApp(customClient?: Client): Promise<Application> {
 
   // Reabastecimento de Picking (Equipe de Empilhadeira)
   const listarTarefasReabastecimentoUseCase = new ListarTarefasReabastecimentoUseCase(reabastecimentoRepo, gatewayAdapter);
-  const concluirTarefaReabastecimentoUseCase = new ConcluirTarefaReabastecimentoUseCase(reabastecimentoRepo, separacaoRepo);
+  const concluirTarefaReabastecimentoUseCase = new ConcluirTarefaReabastecimentoUseCase(
+    reabastecimentoRepo,
+    separacaoRepo,
+    estoqueEnderecoOperacionalService,
+  );
   const cancelarTarefaReabastecimentoUseCase = new CancelarTarefaReabastecimentoUseCase(reabastecimentoRepo);
   const registrarFaltaPulmaoUseCase = new RegistrarFaltaPulmaoUseCase(reabastecimentoRepo);
   const finalizarFaltaPulmaoUseCase = new FinalizarFaltaPulmaoUseCase(reabastecimentoRepo, separacaoRepo);
@@ -436,7 +455,6 @@ export async function buildApp(customClient?: Client): Promise<Application> {
   );
 
   // Endereçamento WMS (Produto x Endereço & Movimentações)
-  const enderecamentoRepo = new LibsqlEnderecamentoRepository(dbClient);
   const buscarEnderecosProdutoUseCase = new BuscarEnderecosProdutoUseCase(gatewayAdapter);
   const buscarProdutosPorEnderecoUseCase = new BuscarProdutosPorEnderecoUseCase(gatewayAdapter);
   const vincularEnderecoProdutoUseCase = new VincularEnderecoProdutoUseCase(gatewayAdapter, enderecamentoRepo);

@@ -194,9 +194,47 @@ export function ListaConferenciasPage() {
                           fontSize: '0.75rem',
                           fontWeight: 700,
                         }}
-                        title="Separação da Carga Finalizada"
+                        title="Todos os itens deste pedido foram 100% separados — Prioridade na conferência"
                       >
-                        ✓ Separado
+                        ✓ Separado Total
+                      </span>
+                    )}
+                    {pedido.statusSeparacao === 'PARCIAL' && (
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          background: '#e0f2fe',
+                          color: '#0369a1',
+                          border: '1px solid #7dd3fc',
+                          padding: '2px 8px',
+                          borderRadius: 12,
+                          fontSize: '0.75rem',
+                          fontWeight: 700,
+                        }}
+                        title="Separação parcial: ainda faltam itens ou unidades deste pedido"
+                      >
+                        ◐ Separado Parcial
+                      </span>
+                    )}
+                    {pedido.statusSeparacao === 'AGUARDANDO_REABASTECIMENTO' && (
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          background: '#ffedd5',
+                          color: '#c2410c',
+                          border: '1px solid #fdba74',
+                          padding: '2px 8px',
+                          borderRadius: 12,
+                          fontSize: '0.75rem',
+                          fontWeight: 700,
+                        }}
+                        title="Pedido com item aguardando reabastecimento de pulmão pela empilhadeira"
+                      >
+                        ⏳ Aguardando Abastecimento
                       </span>
                     )}
                     {pedido.statusSeparacao === 'EM_ANDAMENTO' && (

@@ -23,7 +23,40 @@ export class ListarCargasPendentesUseCase {
     private readonly separacaoRepo: ISeparacaoRepository,
   ) {}
 
-  async execute(filtroOrdemCarga?: number, correlationId?: string): Promise<CargaPendente[]> {
+  async execute(
+    filtroOrdemCarga?: number,
+    correlationId?: string,
+    statusFiltro?: 'PENDENTES' | 'FINALIZADAS',
+  ): Promise<CargaPendente[]> {
+    // Caso o filtro seja de FINALIZADAS, busca o histórico de separações concluídas nos últimos 7 dias
+    if (statusFiltro === 'FINALIZADAS') {
+      const finalizadasLocais = await this.separacaoRepo.listarFinalizadas(7);
+      const cargasMap = new Map<number, CargaPendente>();
+
+      for (const sep of finalizadasLocais) {
+        if (filtroOrdemCarga && sep.ordemCarga !== filtroOrdemCarga) {
+          continue;
+        }
+        cargasMap.set(sep.ordemCarga, {
+          ordemCarga: sep.ordemCarga,
+          codemp: sep.codemp,
+          nomeEmpresa: sep.nomeEmpresa || undefined,
+          qtdPedidos: sep.totalPedidos || 1,
+          qtdItens: sep.totalItens || 1,
+          qtdUnidades: sep.totalUnidades || 1,
+          dtPrimeiroPedido: sep.criadoEm ? sep.criadoEm.split('T')[0] : '',
+          dtUltimoPedido: (sep.finalizadoEm || sep.atualizadoEm || '').split('T')[0],
+          qtdClientes: 1,
+          statusLocal: 'FINALIZADA',
+          separacaoId: sep.id,
+          usuarioSeparacao: sep.usuario,
+          criadoEm: sep.criadoEm,
+        });
+      }
+
+      return Array.from(cargasMap.values()).sort((a, b) => b.ordemCarga - a.ordemCarga);
+    }
+
     let sql = `
 SELECT
     CAB.ORDEMCARGA,

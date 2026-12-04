@@ -25,11 +25,14 @@ export function createEnderecamentoRoutes(
   router.get('/por-produto', permVisualizar, (req, res) => controller.buscarPorProduto(req, res));
   router.get('/por-endereco', permVisualizar, (req, res) => controller.buscarPorEndereco(req, res));
   router.get('/historico', permVisualizar, (req, res) => controller.historico(req, res));
+  router.get('/divergencias', permVisualizar, (req, res) => controller.listarDivergencias(req, res));
 
   router.post('/vincular', permManipular, (req, res) => controller.vincular(req, res));
   router.post('/movimentar', permManipular, (req, res) => controller.movimentar(req, res));
   router.post('/desenderecar', permManipular, (req, res) => controller.desenderecar(req, res));
   router.post('/cadastrar', permCadastrar, (req, res) => controller.cadastrar(req, res));
+  router.post('/estoque', permManipular, (req, res) => controller.movimentarEstoque(req, res));
+  router.patch('/endereco/:codend', permManipular, (req, res) => controller.atualizarEndereco(req, res));
 
   return router;
 }

@@ -4,6 +4,7 @@ import { ISeparacaoRepository } from '../../../domain/ports/ISeparacaoRepository
 import { IReabastecimentoRepository } from '../../../domain/ports/IReabastecimentoRepository.js';
 import { TarefaReabastecimento } from '../../../domain/entities/Reabastecimento.js';
 import { SincronizarItensSeparacaoUseCase } from './SincronizarItensSeparacaoUseCase.js';
+import { getLiveOperationsService } from '../../../infrastructure/websocket/LiveOperationsService.js';
 
 export interface FinalizarSeparacaoInput {
   separacaoId: string;
@@ -128,6 +129,13 @@ export class FinalizarSeparacaoUseCase {
     // 5. Atualizar status na TGFORD no Sankhya ERP para 'F' (Finalizada)
     if (this.gateway) {
       await this.atualizarStatusCargaSankhya(separacao.ordemCarga, 'F', correlationId);
+    }
+
+    // Notificar conclusão da operação em tempo real para os gestores
+    try {
+      getLiveOperationsService().concluirOperacao(`SEP-${separacao.ordemCarga}`, 'CONCLUIDA');
+    } catch (err: any) {
+      console.warn('[Separação] Aviso ao concluir live op:', err.message);
     }
 
     return {

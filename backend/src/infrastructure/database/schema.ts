@@ -287,11 +287,30 @@ export async function initDatabaseSchema(client: Client): Promise<void> {
     `CREATE INDEX IF NOT EXISTS idx_hist_end_codprod ON historico_enderecamento(codprod);`,
     `CREATE INDEX IF NOT EXISTS idx_hist_end_criado_em ON historico_enderecamento(criado_em);`,
     `CREATE INDEX IF NOT EXISTS idx_hist_end_acao ON historico_enderecamento(tipo_acao);`,
+
+    // 13. Configuração de Versão do App Android (Google Drive / Nuvem)
+    `CREATE TABLE IF NOT EXISTS app_version_config (
+      id TEXT PRIMARY KEY,
+      versao_nome TEXT NOT NULL,
+      versao_codigo INTEGER NOT NULL,
+      url_download TEXT NOT NULL,
+      obrigatoria INTEGER NOT NULL DEFAULT 0,
+      liberada INTEGER NOT NULL DEFAULT 0,
+      notas TEXT,
+      atualizado_em TEXT NOT NULL,
+      atualizado_por TEXT
+    );`,
   ];
 
   for (const sql of statements) {
     await client.execute(sql);
   }
+
+  // Inicializa configuração padrão de versão do aplicativo caso ainda não exista
+  await client.execute(`
+    INSERT OR IGNORE INTO app_version_config (id, versao_nome, versao_codigo, url_download, obrigatoria, liberada, notas, atualizado_em, atualizado_por)
+    VALUES ('latest', '1.0', 1, '', 0, 0, 'Versão inicial', datetime('now'), 'SISTEMA');
+  `);
 
   // Evolução da tabela conferencias_entrada (gestão e envio ao Sankhya)
   await garantirColuna(client, 'conferencias_entrada', 'finalizado_em', 'TEXT');

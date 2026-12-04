@@ -10,6 +10,7 @@ export interface ISeparacaoRepository {
   buscarPorId(id: string): Promise<Separacao | null>;
   buscarPorOrdemCarga(ordemCarga: number, status?: StatusSeparacao): Promise<Separacao | null>;
   listarAtivas(): Promise<Separacao[]>;
+  listarFinalizadas(limiteDias?: number): Promise<Separacao[]>;
   listarItens(separacaoId: string): Promise<SeparacaoItem[]>;
   buscarItemPorId(itemId: string): Promise<SeparacaoItem | null>;
   atualizarSeparacao(id: string, dados: Partial<Separacao>): Promise<void>;

@@ -42,6 +42,8 @@ export interface OperacaoAtiva {
   percentual: number;
   iniciadoEm: string;
   atualizadoEm: string;
+  tempoAcumuladoMs?: number;
+  tempoAtivoTotalMs?: number;
   tempoDecorridoMin: number;
   ritmoItensPorMin: number;
   previsaoTermino?: string;
@@ -508,6 +510,11 @@ class NotificacaoService {
       idCanonical = opEncontrada.id;
     }
 
+    // Não pausar operações já concluídas ou canceladas
+    if (opEncontrada && (opEncontrada.status === 'CONCLUIDA' || opEncontrada.status === 'CANCELADA')) {
+      return;
+    }
+
     // 1. Enviar mensagem WebSocket se disponível
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       try {
@@ -521,12 +528,13 @@ class NotificacaoService {
       }
     }
 
-    // 2. Notificar via REST (fallback garantido)
+    // 2. Notificar via REST com keepalive (garante entrega mesmo ao fechar aba/app)
     try {
       const apiBase = getServerBaseUrl() || '';
-      const token = localStorage.getItem('sankhya_token') || sessionStorage.getItem('sankhya_token');
+      const token = localStorage.getItem('conferencia_token') || localStorage.getItem('sankhya_token') || sessionStorage.getItem('sankhya_token');
       fetch(`${apiBase}/api/operacoes-ativas/${encodeURIComponent(idCanonical)}/pausar`, {
         method: 'POST',
+        keepalive: true,
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -552,6 +560,83 @@ class NotificacaoService {
         console.warn('[NotificacaoService] Ponte nativa indisponível:', e);
       }
     }
+  }
+
+  public async retomarOperacao(id: string, operador?: string): Promise<void> {
+    if (!id) return;
+
+    let opEncontrada: OperacaoAtiva | undefined = this.operacoesAtivas.get(id);
+    let idCanonical = id;
+
+    if (!opEncontrada) {
+      const digitos = id.replace(/\D/g, '');
+      for (const [key, op] of this.operacoesAtivas.entries()) {
+        if (key === id || (digitos && (key === `SAI-${digitos}` || key === `SEP-${digitos}` || key === `ENT-${digitos}` || key.endsWith(`-${digitos}`)))) {
+          opEncontrada = op;
+          idCanonical = key;
+          break;
+        }
+      }
+    } else {
+      idCanonical = opEncontrada.id;
+    }
+
+    if (opEncontrada && (opEncontrada.status === 'CONCLUIDA' || opEncontrada.status === 'CANCELADA')) {
+      return;
+    }
+
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify({
+          type: 'RETOMAR_OPERACAO',
+          id: idCanonical,
+          operador,
+        }));
+      } catch (e) {
+        console.warn('[NotificacaoService] Erro ao enviar RETOMAR_OPERACAO via socket:', e);
+      }
+    }
+
+    try {
+      const apiBase = getServerBaseUrl() || '';
+      const token = localStorage.getItem('conferencia_token') || localStorage.getItem('sankhya_token') || sessionStorage.getItem('sankhya_token');
+      fetch(`${apiBase}/api/operacoes-ativas/${encodeURIComponent(idCanonical)}/retomar`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ operador }),
+      }).catch(() => {});
+    } catch {}
+  }
+
+  public async concluirOperacao(id: string): Promise<void> {
+    if (!id) return;
+
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(JSON.stringify({
+          type: 'CONCLUIR_OPERACAO',
+          id,
+        }));
+      } catch (e) {
+        console.warn('[NotificacaoService] Erro ao enviar CONCLUIR_OPERACAO via socket:', e);
+      }
+    }
+
+    try {
+      const apiBase = getServerBaseUrl() || '';
+      const token = localStorage.getItem('conferencia_token') || localStorage.getItem('sankhya_token') || sessionStorage.getItem('sankhya_token');
+      fetch(`${apiBase}/api/operacoes-ativas/${encodeURIComponent(id)}/concluir`, {
+        method: 'POST',
+        keepalive: true,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      }).catch(() => {});
+    } catch {}
   }
 
   public async dispensarOperacao(id: string): Promise<void> {
@@ -583,7 +668,7 @@ class NotificacaoService {
     // 2. Notificar via REST (fallback garantido)
     try {
       const apiBase = getServerBaseUrl() || '';
-      const token = localStorage.getItem('sankhya_token') || sessionStorage.getItem('sankhya_token');
+      const token = localStorage.getItem('conferencia_token') || localStorage.getItem('sankhya_token') || sessionStorage.getItem('sankhya_token');
       fetch(`${apiBase}/api/operacoes-ativas/${encodeURIComponent(encontradoKey)}/dispensar`, {
         method: 'POST',
         headers: {

@@ -313,13 +313,35 @@ export function SeparacaoPage() {
     sessaoAtivaRef.current = sessaoAtiva;
   }, [sessaoAtiva]);
 
-  // Ao sair da tela ou desmontar, pausa a operação caso ainda não esteja finalizada
+  // Ao sair da tela, minimizar/apagar a tela ou fechar aba/app, pausa a operação caso não finalizada;
+  // ao retornar para a tela visível com uma carga aberta, retoma automaticamente.
   useEffect(() => {
-    return () => {
+    const pausarSeAtiva = () => {
       const ativa = sessaoAtivaRef.current;
       if (ativa && ativa.status !== 'FINALIZADA') {
         notificacaoService.pausarOperacao(`SEP-${ativa.ordemCarga}`, user?.nomeUsu);
       }
+    };
+
+    const handleVisibilityChange = () => {
+      const ativa = sessaoAtivaRef.current;
+      if (!ativa || ativa.status === 'FINALIZADA') return;
+      if (document.visibilityState === 'hidden') {
+        notificacaoService.pausarOperacao(`SEP-${ativa.ordemCarga}`, user?.nomeUsu);
+      } else if (document.visibilityState === 'visible') {
+        notificacaoService.retomarOperacao(`SEP-${ativa.ordemCarga}`, user?.nomeUsu);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', pausarSeAtiva);
+    window.addEventListener('beforeunload', pausarSeAtiva);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', pausarSeAtiva);
+      window.removeEventListener('beforeunload', pausarSeAtiva);
+      pausarSeAtiva();
     };
   }, [user]);
   const [itens, setItens] = useState<SeparacaoItem[]>([]);
@@ -806,6 +828,7 @@ export function SeparacaoPage() {
         permitirParcial,
         justificativa.trim() || undefined
       );
+      sessaoAtivaRef.current = null;
       tocarSom('sucesso');
       alert(res.mensagem);
       setModalFinalizarAberto(false);

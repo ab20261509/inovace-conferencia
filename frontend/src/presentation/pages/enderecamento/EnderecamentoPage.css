@@ -3215,3 +3215,514 @@
     padding: 8px 10px;
   }
 }
+
+
+/* ═══════════════════════════════════════════════════════════════
+   MELHORIAS MOBILE / TABLET: MODAL VINCULAR & MODO COLETOR
+   ═══════════════════════════════════════════════════════════════ */
+.enderecamento-modal-vincular {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  max-height: 92dvh;
+}
+
+.enderecamento-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #ffffff;
+  flex-shrink: 0;
+}
+
+.enderecamento-modal-header .enderecamento-modal-title {
+  margin: 0;
+}
+
+.enderecamento-modal-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.enderecamento-modal-produto-info {
+  margin: 0;
+  font-size: 14px;
+  color: #334155;
+  background: #f8fafc;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+}
+
+.enderecamento-modal-label {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 8px;
+}
+
+.enderecamento-modal-label-secundario {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+  margin-bottom: 6px;
+}
+
+.enderecamento-tipo-grid {
+  display: flex;
+  gap: 10px;
+}
+
+.enderecamento-tipo-btn {
+  flex: 1;
+  min-height: 48px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.enderecamento-tipo-btn.is-picking-active {
+  border: 2px solid #16a34a;
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.enderecamento-tipo-btn.is-pulmao-active {
+  border: 2px solid #0284c7;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.enderecamento-modal-input-destaque {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 2px solid #f97316;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+  font-size: 16px;
+  box-sizing: border-box;
+}
+
+.enderecamento-modal-input {
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  font-size: 15px;
+  font-weight: 600;
+  box-sizing: border-box;
+}
+
+.enderecamento-continuar-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e293b;
+  cursor: pointer;
+  user-select: none;
+}
+
+.enderecamento-continuar-toggle input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  accent-color: #f97316;
+  cursor: pointer;
+}
+
+.enderecamento-modal-vincular .enderecamento-modal-footer {
+  padding: 14px 20px;
+  border-top: 1px solid #e2e8f0;
+  background: #ffffff;
+  margin-top: 0;
+  flex-shrink: 0;
+}
+
+.enderecamento-btn-cancelar-modal,
+.enderecamento-btn-confirmar-modal {
+  min-height: 48px;
+  font-size: 15px;
+}
+
+@media (max-width: 1024px) {
+  .enderecamento-modal-vincular {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+
+  .enderecamento-coletor-overlay {
+    padding: 0;
+  }
+
+  .enderecamento-coletor-modal {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+
+  .enderecamento-tipo-btn {
+    min-height: 54px;
+    font-size: 16px;
+  }
+
+  .enderecamento-modal-input-destaque,
+  .enderecamento-modal-input {
+    height: 52px;
+    font-size: 16px;
+  }
+
+  .enderecamento-modal-vincular .enderecamento-modal-footer {
+    display: flex;
+    gap: 10px;
+  }
+
+  .enderecamento-btn-cancelar-modal {
+    flex: 1;
+  }
+
+  .enderecamento-btn-confirmar-modal {
+    flex: 2;
+  }
+}
+
+
+/* ═══════════════════════════════════════════════════════════════
+   CONTROLE DE ESTOQUE POR ENDEREÇO (TGWEXP) & DIVERGÊNCIA VS TGFEST
+   ═══════════════════════════════════════════════════════════════ */
+.enderecamento-btn-divergencias {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1.5px solid #f59e0b;
+  background: #fffbeb;
+  color: #b45309;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  width: auto;
+  transition: all 0.15s ease;
+}
+
+.enderecamento-search-input-wrapper {
+  flex: 1 1 180px;
+  min-width: 160px;
+}
+
+.enderecamento-btn-divergencias:hover:not(:disabled) {
+  background: #fef3c7;
+}
+
+.enderecamento-saldos-comparativo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.enderecamento-saldo-badge.enderecos {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.enderecamento-badge-divergencia {
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.enderecamento-badge-divergencia.falta {
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1px solid #fecaca;
+}
+
+.enderecamento-badge-divergencia.sobra {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.enderecamento-local-saldos-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.enderecamento-pill-saldo {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-weight: 600;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #334155;
+}
+
+.enderecamento-pill-saldo.sep {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #c2410c;
+}
+
+.enderecamento-pill-saldo.disp {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #15803d;
+}
+
+.enderecamento-btn-acao.estoque {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  font-weight: 700;
+}
+
+.enderecamento-btn-acao.estoque:hover {
+  background: #dbeafe;
+}
+
+.enderecamento-historico-badge-acao.estoque-ent {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.enderecamento-historico-badge-acao.estoque-sep {
+  background: #ffedd5;
+  color: #c2410c;
+}
+
+/* Modal de Estoque */
+.enderecamento-estoque-resumo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.enderecamento-estoque-resumo-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 10px 8px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.enderecamento-estoque-resumo-card span {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  text-transform: uppercase;
+}
+
+.enderecamento-estoque-resumo-card strong {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.enderecamento-estoque-resumo-card.sep {
+  background: #fff7ed;
+  border-color: #fed7aa;
+}
+
+.enderecamento-estoque-resumo-card.sep strong {
+  color: #c2410c;
+}
+
+.enderecamento-estoque-resumo-card.disp {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.enderecamento-estoque-resumo-card.disp strong {
+  color: #15803d;
+}
+
+.enderecamento-op-estoque-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.enderecamento-op-btn {
+  min-height: 50px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.enderecamento-op-btn.active.ent {
+  border-color: #16a34a;
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.enderecamento-op-btn.active.aju {
+  border-color: #0284c7;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.enderecamento-op-btn.active.sep {
+  border-color: #ea580c;
+  background: #ffedd5;
+  color: #c2410c;
+}
+
+.enderecamento-op-btn.active.dev {
+  border-color: #7c3aed;
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+.enderecamento-op-btn.active.bai {
+  border-color: #dc2626;
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.enderecamento-modal-input-qtd-grande {
+  width: 100%;
+  height: 56px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 2px solid #f97316;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 22px;
+  font-weight: 800;
+  text-align: center;
+  color: #0f172a;
+  box-sizing: border-box;
+}
+
+.enderecamento-atalhos-qtd {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.enderecamento-atalhos-qtd button {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.enderecamento-atalhos-qtd button.tudo {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.enderecamento-estoque-preview {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.enderecamento-estoque-preview.erro {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+@media (max-width: 1024px) {
+  .enderecamento-saldos-comparativo {
+    justify-content: flex-start;
+    width: 100%;
+    margin-top: 6px;
+  }
+
+  .enderecamento-linha-local {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .enderecamento-acoes-linha {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .enderecamento-acoes-linha .enderecamento-btn-acao {
+    flex: 1 1 auto;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .enderecamento-op-btn {
+    min-height: 54px;
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 640px) {
+  .enderecamento-btn-divergencias {
+    width: auto;
+    flex: 0 0 auto;
+    padding: 0 10px;
+    font-size: 12px;
+    min-height: 40px;
+  }
+
+  .enderecamento-estoque-resumo-card strong {
+    font-size: 15px;
+  }
+}

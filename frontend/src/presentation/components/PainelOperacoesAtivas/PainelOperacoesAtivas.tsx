@@ -31,12 +31,10 @@ export const PainelOperacoesAtivas: React.FC = () => {
 
   const handleNavegar = (op: OperacaoAtiva) => {
     setAberto(false);
-    if (op.modulo === 'SEPARACAO') {
-      navigate('/separacao');
-    } else if (op.modulo === 'CONFERENCIA') {
-      navigate('/recebimento/gestao');
-    } else if (op.modulo === 'SAIDA') {
-      navigate('/conferencias');
+    if (op.modulo === 'CONFERENCIA') {
+      const match = op.documento.match(/\d+/);
+      const busca = match ? match[0] : '';
+      navigate(`/recebimento/gestao?aba=conferencias${busca ? `&busca=${encodeURIComponent(busca)}` : ''}`);
     }
   };
 
@@ -155,7 +153,8 @@ export const PainelOperacoesAtivas: React.FC = () => {
                             )}
                           </span>
                           <span className="operacao-card-percentual">
-                            {op.itensBipados}/{op.totalItens} ({op.percentual}%)
+                            {Number.isInteger(op.itensBipados) ? op.itensBipados : Number(op.itensBipados.toFixed(2))}/
+                            {Number.isInteger(op.totalItens) ? op.totalItens : Number(op.totalItens.toFixed(2))} un ({op.percentual}%)
                           </span>
                         </div>
                       </div>
@@ -180,7 +179,16 @@ export const PainelOperacoesAtivas: React.FC = () => {
                       </div>
 
                       <div className="operacao-card-rodape">
-                        {concluida ? (
+                        {op.modulo === 'CONFERENCIA' && (
+                          <button
+                            type="button"
+                            className="operacao-btn-acompanhar"
+                            onClick={() => handleNavegar(op)}
+                          >
+                            {pausada ? 'Retomar ➔' : 'Acompanhar ➔'}
+                          </button>
+                        )}
+                        {concluida && (
                           <button
                             type="button"
                             className="operacao-btn-dispensar-discreto"
@@ -191,14 +199,6 @@ export const PainelOperacoesAtivas: React.FC = () => {
                             title="Remover alerta concluído"
                           >
                             ✕ Fechar
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="operacao-btn-acompanhar"
-                            onClick={() => handleNavegar(op)}
-                          >
-                            {pausada ? 'Retomar ➔' : 'Acompanhar ➔'}
                           </button>
                         )}
                       </div>

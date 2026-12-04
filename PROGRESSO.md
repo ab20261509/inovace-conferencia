@@ -1,5 +1,964 @@
 # Registro de Progresso e Entregas - Conferência de Entrada & Gestão de Recebimento
 
+## Atualização: Integração Opcional Separação ⟷ Reabastecimento ⟷ Conferência de Saída com Estoque de Endereços (`TGWEXP`) e Status Explícito na Fila
+
+### O que há de novo:
+- **Chave Opcional em Gestão de Acessos → Parâmetros (`enderecamento_integrar_separacao_saida`):** Padrão **Inativo (`false`)**, permitindo ao gestor ativar ou desativar o cruzamento a qualquer momento.
+- **Quando Ativo:**
+  - **Separação (`RegistrarBipagemSeparacaoUseCase`):** Valida lote (`CONTROLE`) e saldo disponível no Picking (`AD_ESTOQUE - AD_SEPARADO`); se faltar saldo, bloqueia a bipagem e dispara automaticamente uma solicitação de **Reabastecimento de Pulmão** para a empilhadeira.
+  - **Estorno (`AnularBipagemSeparacaoUseCase`):** Devolve automaticamente a quantidade de `AD_SEPARADO` para o disponível do Picking.
+  - **Reabastecimento (`ConcluirTarefaReabastecimentoUseCase`):** Transfere `AD_ESTOQUE` do Pulmão para o Picking automaticamente ao concluir.
+  - **Baixa Definitiva na Saída (`FinalizarConferenciaUseCase`):** Consulta os itens efetivamente conferidos daquele pedido (`TGFCOI2` por `NUCONF`) e abate `AD_ESTOQUE` e `AD_SEPARADO` por `(CODPROD, CONTROLE)`.
+- **Fila de Conferência de Saída (`ListaConferencias.tsx` e `GetConferenciaSaidaUseCase.ts`):**
+  - Status explícito por pedido (`nunota`): **`✓ Separado Total`** (priorizado no topo da fila), **`◐ Separado Parcial`**, **`⏳ Aguardando Abastecimento`** e **`Pendente`**.
+- **APK Gerado:** `confercheck-v2.16-b17.apk` (`versionName: "2.16"`, `versionCode: 17`), incluindo ajuste responsivo da barra de busca de produtos (botão `⚠️ Divergências` compacto) e scanner nativo ML Kit.
+
+## Atualização: Controle de Estoque por Endereço (`TGWEXP`: `AD_ESTOQUE` / `AD_SEPARADO`) e Divergência vs `TGFEST`
+
+### O que há de novo:
+- **Controle de Estoque em Picking e Pulmões (`TGWEXP`):** Lançamento de entrada, ajuste manual de total, registro de separação, devolução de separação e baixa/expedição de separado, totalmente independente da `TGFEST` e auditado na aba **Histórico**.
+- **Sinalização de Divergência (`TGWEXP` vs `TGFEST`):** Comparativo automático entre o total alocado nos endereços e o estoque físico próprio no ERP (`TGFEST`), com badge destacada `⚠️ Divergência` no card do produto e botão rápido **`⚠️ Divergências`** para listar apenas itens divergentes.
+- **Proteções de Integridade:** Bloqueio ao tentar retirar (`Desenderecar`) um endereço com saldo `> 0`, e transporte automático de `AD_ESTOQUE` e `AD_SEPARADO` ao mover produto entre endereços (`MovimentarEnderecoProdutoUseCase`).
+- **Interface Tablet/Mobile:** Modal de estoque em tela cheia (`<= 1024px`) com cabeçalho/rodapé fixos, teclado numérico (`inputMode="decimal"`), atalhos `+1 / +5 / +10 / Tudo` e preview em tempo real **Antes → Depois**.
+
+### Detalhamento Técnico:
+- Backend: [`Enderecamento.ts`](./backend/src/domain/entities/Enderecamento.ts), [`MovimentarEstoqueEnderecoUseCase.ts`](./backend/src/application/use-cases/enderecamento/MovimentarEstoqueEnderecoUseCase.ts), [`ListarDivergenciasEstoqueUseCase.ts`](./backend/src/application/use-cases/enderecamento/ListarDivergenciasEstoqueUseCase.ts), [`BuscarEnderecosProdutoUseCase.ts`](./backend/src/application/use-cases/enderecamento/BuscarEnderecosProdutoUseCase.ts), [`BuscarProdutosPorEnderecoUseCase.ts`](./backend/src/application/use-cases/enderecamento/BuscarProdutosPorEnderecoUseCase.ts), [`DesenderecarProdutoUseCase.ts`](./backend/src/application/use-cases/enderecamento/DesenderecarProdutoUseCase.ts), [`MovimentarEnderecoProdutoUseCase.ts`](./backend/src/application/use-cases/enderecamento/MovimentarEnderecoProdutoUseCase.ts), [`EnderecamentoController.ts`](./backend/src/presentation/http/controllers/EnderecamentoController.ts) e [`enderecamentoRoutes.ts`](./backend/src/presentation/http/routes/enderecamentoRoutes.ts).
+- Frontend: [`EnderecamentoApiService.ts`](./frontend/src/infrastructure/api/EnderecamentoApiService.ts), [`EnderecamentoPage.tsx`](./frontend/src/presentation/pages/enderecamento/EnderecamentoPage.tsx) e [`EnderecamentoPage.css`](./frontend/src/presentation/pages/enderecamento/EnderecamentoPage.css).
+
+## Atualização (v2.12): Endereçamento WMS — Layout Tablet/Mobile, Scanner Nativo ML Kit e Câmera nas Listas
+
+### O que há de novo para o usuário:
+- **Leitura de QR Code e Códigos de Barras muito mais rápida no Tablet/Mobile:** Migração do leitor de câmera para o **ML Kit nativo do Android** (`@capacitor-mlkit/barcode-scanning`), reduzindo drasticamente o tempo de leitura.
+- **Câmera direta nas listas do Endereçamento:** Novo botão `📷` nas abas **Por Endereço** e **Por Produto** para ler o QR Code do endereço ou o código de barras do produto e pesquisar automaticamente.
+- **Cadastro de Produtos nos Endereços otimizado para Tablet/Mobile:**
+  - Modal de vínculo e Modo Coletor em **tela cheia** no tablet/mobile (`<= 1024px`) com cabeçalho e rodapé fixos.
+  - Botões, seletores (**Picking / Pulmão**) e campos com alvos de toque ampliados.
+  - Nova opção **`Continuar cadastrando neste endereço`** para vincular vários produtos/lotes em sequência sem fechar o modal.
+
+### Detalhamento Técnico:
+- [`ModalCameraScanner.tsx`](./frontend/src/presentation/components/ModalCameraScanner/ModalCameraScanner.tsx): Integração com `@capacitor-mlkit/barcode-scanning` quando `Capacitor.isNativePlatform()` for verdadeiro, mantendo `html5-qrcode` como fallback no navegador web.
+- [`EnderecamentoPage.tsx`](./frontend/src/presentation/pages/enderecamento/EnderecamentoPage.tsx) & [`EnderecamentoPage.css`](./frontend/src/presentation/pages/enderecamento/EnderecamentoPage.css): Reestruturação do modal de vínculo, toggle `continuarNesteEndereco`, layout fullscreen responsivo (`<= 1024px`) e botões de câmera `LISTA_ENDERECO` / `LISTA_PRODUTO` com busca automática.
+- **APK gerado:** `confercheck-v2.12-b13.apk` (`versionName: "2.12"`, `versionCode: 13`).
+
+## Atualização: Fluxo de Aprovação de Incidentes do Coletor no Assistente de Divergências
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"esses três incidentes não vamos lançar automaticamente como ocorrencias, vamos levar ela para o gestor aprovar as ocorrencias, como divergencias"*
+  - Alinhamento aprovado:
+    1. **Status `AGUARDANDO_APROVACAO` no Coletor:**
+       - Incidentes de Shelf-Life (`VENCIDO` / `VALIDADE_PROXIMA`), `AVARIA` e `PRODUTO_TROCADO` registrados pelo coletor (`origem = 'COLETOR'`) agora são salvos inicialmente com status `AGUARDANDO_APROVACAO` em [`RegistrarOcorrenciaEntradaUseCase.ts`](./backend/src/application/use-cases/recebimento/RegistrarOcorrenciaEntradaUseCase.ts).
+    2. **Sinalização na Lista de Itens:**
+       - Atualizado [`recebimentoHelpers.tsx`](./frontend/src/presentation/components/Recebimento/recebimentoHelpers.tsx) para exibir a badge destacada `⏳ Aguardando Aprovação: {tipo}` na linha do item.
+    3. **Decisão Agendada no Assistente de Divergências:**
+       - Em [`ModalAssistenteDivergencias.tsx`](./frontend/src/presentation/components/Recebimento/ModalAssistenteDivergencias.tsx) e [`AbaDivergenciasView.tsx`](./frontend/src/presentation/components/Recebimento/AbaDivergenciasView.tsx), o gestor visualiza os incidentes pendentes no passo do item e escolhe `[ ✓ Aprovar Ocorrência ]` ou `[ ✕ Rejeitar / Descartar ]`.
+       - A decisão fica agendada e é executada em lote ao finalizar o assistente, convertendo o status para `PENDENTE` (se aprovado) ou `CANCELADO` (se rejeitado).
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+## Melhoria: Botão "Acompanhar" da Gaveta de Operações Ativas Direciona e Filtra na Gestão de Recebimento
+
+- **Demanda:** Exibir o botão `Acompanhar ➔` apenas para operações de Entrada (`CONFERENCIA`) na gaveta de Operações Ativas, removendo-o para Separação e Saída, e direcionar para `/recebimento/gestao?aba=conferencias&busca=<NF>` filtrando automaticamente a atividade.
+- **Alterações:**
+  - [`PainelOperacoesAtivas.tsx`](./frontend/src/presentation/components/PainelOperacoesAtivas/PainelOperacoesAtivas.tsx): Botão `Acompanhar ➔` restrito a `op.modulo === 'CONFERENCIA'` (inclusive quando concluída) extraindo o número da NF/nota de `op.documento`.
+  - [`GestaoRecebimento.tsx`](./frontend/src/presentation/pages/GestaoRecebimento.tsx): Leitura dos query params `aba` e `busca` via `useSearchParams` para abrir na aba de Conferências já filtrada.
+
+## Melhoria: Exibição da Soma Total de Unidades nas Notificações em Tempo Real (Live Operations)
+
+- **Demanda:** Exibir a soma total de unidades (em vez da quantidade de linhas/itens) nas notificações em tempo real para Separação, Entrada e Saída, tanto no Desktop quanto no Android, com formatação inteligente (inteiro quando exato e até 2 casas decimais quando fracionado) e rótulo `un/min`.
+- **Alterações:**
+  - **Backend:** Atualizado o cálculo de `totalItens` e `itensBipados` para somar unidades em [`IniciarSeparacaoUseCase.ts`](./backend/src/application/use-cases/separacao/IniciarSeparacaoUseCase.ts), [`RegistrarBipagemSeparacaoUseCase.ts`](./backend/src/application/use-cases/separacao/RegistrarBipagemSeparacaoUseCase.ts), [`ObterItensConferenciaEntradaUseCase.ts`](./backend/src/application/use-cases/recebimento/ObterItensConferenciaEntradaUseCase.ts), [`RegistrarBipagemEntradaUseCase.ts`](./backend/src/application/use-cases/recebimento/RegistrarBipagemEntradaUseCase.ts) e [`SalvarItemConferidoUseCase.ts`](./backend/src/application/use-cases/conferencias/operacao/SalvarItemConferidoUseCase.ts).
+  - **Frontend & Android:** Atualizado [`PainelOperacoesAtivas.tsx`](./frontend/src/presentation/components/PainelOperacoesAtivas/PainelOperacoesAtivas.tsx) e [`ConferCheckForegroundService.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/services/ConferCheckForegroundService.java) para formatar quantidades fracionadas/inteiras com sufixo `un` e ritmo `un/min`.
+
+## Correção: Erro HTTP 400 (`ORA-00904: "ITE"."DTFABRICACAO"`) ao Executar Desmembramento e Concluir Nota no Assistente de Divergências
+
+- **Demanda do Usuário & Diagnóstico via `/grill-me`:**
+  - *"estou tentando executar os decisões e concluir nota da nota 75384, em um divergencia e está dando erro request failed with status code 400, veja se é o service CACSP.desmembrarItem"*
+  - **Causa Raiz Identificada:**
+    1. O serviço `CACSP.desmembrarItem` e seu payload JSON estão 100% aderentes ao Sankhya (`CentralNotasStack`).
+    2. O erro `HTTP 400` ocorria **antes** da chamada ao `CACSP.desmembrarItem`, na query SQL de pré-verificação de idempotência em [`ExecutarDesmembramentoItemUseCase.ts`](./backend/src/application/use-cases/recebimento/ExecutarDesmembramentoItemUseCase.ts) (passo 3.1), que consultava `ITE.DTVAL` e `ITE.DTFABRICACAO` diretamente na tabela `TGFITE` — colunas inexistentes na `TGFITE` do Oracle (`ORA-00904: "ITE"."DTFABRICACAO": identificador inválido`), pois residem na tabela `TGFEST`.
+    3. No frontend, o `catch` de [`ModalAssistenteDivergencias.tsx`](./frontend/src/presentation/components/Recebimento/ModalAssistenteDivergencias.tsx) lia apenas `err.message` do Axios (`"Request failed with status code 400"`) em vez de `err.response?.data?.error`.
+- **Implementações Realizadas:**
+  1. **Backend ([`ExecutarDesmembramentoItemUseCase.ts`](./backend/src/application/use-cases/recebimento/ExecutarDesmembramentoItemUseCase.ts)):**
+     - Substituídas as colunas inválidas `ITE.DTVAL` e `ITE.DTFABRICACAO` por subqueries escalares em `TGFEST` (`SELECT MAX(EST.DTVAL)...` / `SELECT MAX(EST.DTFABRICACAO)...`) com `INNER JOIN TGFCAB`, garantindo cardinalidade 1:1 com a `TGFITE` e conformidade com o dicionário Oracle do Sankhya.
+     - Adicionado bloco `try/catch` isolado na pré-verificação de idempotência para nunca impedir o disparo do `CACSP.desmembrarItem`.
+  2. **Backend ([`ResolverDivergenciaUseCase.ts`](./backend/src/application/use-cases/recebimento/ResolverDivergenciaUseCase.ts)):**
+     - Alinhado o cálculo de `saldoConsolidadoPorProd` e `isFaltaIsolada` para ignorar sequências já marcadas como `isFaltaIsolada`.
+  3. **Frontend ([`ModalAssistenteDivergencias.tsx`](./frontend/src/presentation/components/Recebimento/ModalAssistenteDivergencias.tsx)):**
+     - Atualizado o tratamento de erro em `handleExecutarTudoEFinalizar` para priorizar `err?.response?.data?.error || err?.response?.data?.message || err?.message`.
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+## Atualização: Blindagem da Pausa e Retomada de Progresso em Tempo Real (Tela Apagada, Fechamento, Timeout de 5 min e Cronômetro Líquido no Android)
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"existe uma checagem caso a conferente saida de uma conferencia em andamento, para interromper a contagem do progresso?"*
+  - Decisões aprovadas:
+    1. **Pausa Automática Imediata ao Minimizar / Apagar Tela / Fechar Aba:** Listeners `visibilitychange`, `pagehide` e `beforeunload` com `fetch(..., { keepalive: true })` nas 3 telas operacionais (`ConferenciaProdutos.tsx`, `ConferenciaEntradaPage.tsx` e `SeparacaoPage.tsx`), com retomada automática (`RETOMAR_OPERACAO`) assim que a tela volta a ficar visível ou recebe novo bipe.
+    2. **Timeout de Ociosidade de 5 Minutos no Servidor:** Verificador automático em [`LiveOperationsService.ts`](./backend/src/infrastructure/websocket/LiveOperationsService.ts) pausa qualquer operação `EM_ANDAMENTO` que fique 5 minutos sem nenhum bipe/atividade (cobrindo quedas de Wi-Fi, bateria descarregada ou coletor esquecido ligado na bancada), preservando sessões pausadas por até 12h.
+    3. **Correção do Cronômetro da Cortina Android na Retomada (`tempoAtivoTotalMs`):** Ajustado [`ConferCheckForegroundService.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/services/ConferCheckForegroundService.java) para ancorar o `setWhen` do `Chronometer` em `System.currentTimeMillis() - tempoAtivoTotalMs` em vez do `iniciadoEm` bruto, descontando 100% dos intervalos pausados.
+    4. **Proteção na Finalização (Saída, Entrada e Separação):** Flag `operacaoConcluidaRef` impede que a desmontagem da tela dispare `pausarOperacao` sobre uma operação recém-concluída, além de concluir corretamente a live op em fechamentos com corte/divergência na Saída e corrigir o cálculo final de `tempoAcumuladoMs` no `concluirOperacao`.
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+## Atualização: Compilação de Novo APK Nativo Android (v2.6 - Build 7)
+
+- **Demanda do Usuário:**
+  - *"Roda um apk para o android"*
+- **Etapas Executadas:**
+  1. **Build do Frontend:** `npm --prefix frontend run build` compilou os novos ajustes com exit code 0.
+  2. **Sincronização Capacitor:** `npx cap sync android` sincronizou todos os assets compilados em `frontend/android/app/src/main/assets/public/`.
+  3. **Versão Carimbada no Gradle:** `versionCode 7` e `versionName "2.6"` no [`build.gradle`](./frontend/android/app/build.gradle).
+  4. **Compilação Gradle Wrapper:** Executado `.\gradlew.bat assembleDebug` com sucesso (**BUILD SUCCESSFUL in 36s**).
+  5. **Arquivo Gerado:**
+     - Local de compilação: [`frontend/android/app/build/outputs/apk/debug/app-debug.apk`](file:///c:/Users/inovace/Documents/Sankhya/frontend/android/app/build/outputs/apk/debug/app-debug.apk) (5.83 MB).
+     - Disponibilizado no servidor para distribuição in-app: [`backend/uploads/apks/confercheck-v2.6-b7.apk`](file:///c:/Users/inovace/Documents/Sankhya/backend/uploads/apks/confercheck-v2.6-b7.apk).
+- **Validações de Build Obrigatórias:**
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+## Atualização: Estabilização da Conexão WebSocket de Alertas em HTTP Puro (Proxy Vite & Sanitização de Protocolo)
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"servidor de alertas dicou off?"*
+  - Diagnóstico Técnico:
+    - O backend WebSocket (`ws://localhost:3001/ws-alertas`) estava 100% ativo e aceitando conexões.
+    - No entanto, com a remoção do HTTPS, dois fatores causavam o status "Desconectado" (bolinha vermelha) no frontend e no app:
+      1. **Falta do Proxy WebSocket no Vite:** O Vite dev server (porta 5173) não possuía rota de proxy com upgrade (`ws: true`) para `/ws-alertas`, rejeitando acessos pelo navegador.
+      2. **Protocolo WSS legado em cache:** URLs salvas anteriormente no `localStorage` (`CONFERCHECK_SERVER_URL`) ou no Android com `https://` faziam o cliente tentar conexão via `wss://`, que falhava ao bater no backend HTTP.
+  - Alinhamento aprovado:
+    1. **Proxy no Vite ([`vite.config.ts`](./frontend/vite.config.ts)):** Adicionado proxy `/ws-alertas` apontando para `http://localhost:3001` com `ws: true`.
+    2. **Sanitização Automática de URL ([`httpClient.ts`](./frontend/src/infrastructure/api/httpClient.ts)):** `getServerBaseUrl()` e `setServerBaseUrl()` convertem automaticamente qualquer URL `https://` antiga salva em `localStorage` para `http://`.
+    3. **Forçar `ws://` no Frontend ([`NotificacaoService.ts`](./frontend/src/application/services/NotificacaoService.ts)):** `obterWsUrl()` monta a URL do WebSocket sempre em `ws://`.
+    4. **Forçar `http://` no Android ([`ConferCheckForegroundService.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/services/ConferCheckForegroundService.java)):** Remove qualquer resquício de `https://` na montagem da URL do OkHttp para WebSockets.
+- **Validações de Build Obrigatórias:**
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+## Atualização: Remoção Definitiva do Protocolo HTTPS e Retorno ao Padrão HTTP Puro
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"vamos remover o protocolo HTTPS e voltar para http"*
+  - Alinhamento aprovado:
+    1. **Vite em HTTP Puro:** Remoção das configurações de TLS/HTTPS, do mkcert e das rotas de middleware de certificados (`/download-ca`, `/info-cert`, `/recriar-cert`) no [`vite.config.ts`](./frontend/vite.config.ts), rodando o dev server estritamente em HTTP (`http://0.0.0.0:5173` / `http://localhost:5173`).
+    2. **Limpeza do Backend:** Remoção da rota legada `/api/download-ca` em [`backend/src/presentation/http/routes/index.ts`](./backend/src/presentation/http/routes/index.ts).
+    3. **Expurgo de Certificados Locais Obsoletos:** Exclusão da pasta `frontend/certs/`, dos arquivos `frontend/public/rootCA.crt`, `rootCA.pem`, da página `instalar.html` e do recurso raw `@raw/rootca` no Android.
+    4. **Android Network Security Config:** Atualizado [`network_security_config.xml`](./frontend/android/app/src/main/res/xml/network_security_config.xml) mantendo tráfego `cleartextTrafficPermitted="true"` limpo para a intranet on-premise.
+- **Validações de Build Obrigatórias:**
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+## Atualização: Destaque em Vermelho de Observação do Pedido & Validação Obrigatória de Volumes na Conferência de Saída
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"na fila de conferencia de saida, vamos colocar a observação com um destaque em vermelho e no campo volume vamos trazer ele vazio e obrigaro o usuário a digitar o valor diferente de zero antes de clicar em finalizar."*
+  - Alinhamento aprovado:
+    1. **Destaque em Vermelho nos Cards da Fila:** Banner com fundo vermelho suave (`#fef2f2`), borda vermelha (`1.5px solid #ef4444`) e tag `⚠️ Obs:` em negrito destacado (`#dc2626`).
+    2. **Destaque em Vermelho na Tela de Bipagem:** Banner fixo abaixo do cabeçalho da conferência de produtos com o texto da observação, evitando que o conferente esqueça instruções críticas durante a bipagem.
+    3. **Campo de Volumes Obrigatório (> 0):** Input inicia vazio (`''`) ao abrir o modal de finalização; ao clicar em Confirmar (ou teclar Enter) com campo vazio ou zero, bloqueia o envio e exibe alerta em vermelho: `'⚠️ Digite o volume do pedido antes de finalizar.'`.
+- **Implementações Técnicas Realizadas:**
+  - **Backend ([`IniciarConferenciaUseCase.ts`](./backend/src/application/use-cases/conferencias/ciclo-vida/IniciarConferenciaUseCase.ts)):**
+    - Consulta `CAB.OBSERVACAO` na tabela `TGFCAB` e repassa como `obsPedido` no payload de inicialização da conferência.
+  - **Frontend:**
+    - [`Conferencia.ts`](./frontend/src/domain/models/Conferencia.ts): Adicionado `obsPedido?: string | null` em `ConferenciaIniciada`.
+    - [`ListaConferencias.tsx`](./frontend/src/presentation/pages/ListaConferencias.tsx): Card renderiza `.card-obs-destaque-vermelho` e repassa `obsPedido` via navegação para a tela de produtos.
+    - [`global.css`](./frontend/src/styles/global.css): Estilos exclusivos `.card-obs-destaque-vermelho`, `.card-obs-destaque-tag` e `.card-obs-destaque-texto`.
+    - [`ConferenciaProdutos.tsx`](./frontend/src/presentation/pages/ConferenciaProdutos.tsx):
+      - Exibe banner de observação `.scanner-saida-obs-destaque-vermelho` abaixo do header.
+      - Inicialização de `qtdVolumes` vazia (`''`) e função `handleAbrirModalFinalizar()`.
+      - Validação `handleFinalizarComValidacao()` bloqueando valores vazios ou `<= 0` com mensagem de erro dedicada.
+    - [`ConferenciaProdutos.css`](./frontend/src/presentation/pages/ConferenciaProdutos.css):
+      - Estilos dedicados com prefixo `.scanner-saida-*`: `.scanner-saida-obs-destaque-vermelho` e `.scanner-saida-modal-volume-erro`.
+- **Validações de Build Obrigatórias:**
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+## Atualização: Documentação Oficial da Rotina de Atualização In-App (Regra Mandatória 10)
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"documenta essa rotina de atualização do app android"*
+  - Alinhamento aprovado: Documentação completa contemplando Guia Operacional Passo a Passo (para gestores e administradores) + Arquitetura Técnica e Regras Mandatórias (para desenvolvedores e sessões futuras).
+  - **Entregas Realizadas:**
+    1. **Documento Oficial de Especificação:** Criado [`docs/regras/atualizacao-in-app-android.md`](./docs/regras/atualizacao-in-app-android.md), cobrindo:
+       - Regra do `versionCode` no binário compilado vs nome de arquivo.
+       - Guia prático de uso do painel (compilar, liberar, pausar, download direto e exclusão).
+       - Experiência no coletor (gatilhos de checagem, modal mandatório, stream de download e PackageInstaller).
+       - Arquitetura técnica (tabela `app_version_config`, endpoints BFF, `ApkBuildService.ts` e prevenção de loops WebSocket).
+    2. **Diretrizes Globais do Projeto:** Registrada formalmente a **Regra Mandatória 10** em [`GEMINI.md`](./GEMINI.md) e [`AGENTS.md`](./AGENTS.md).
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+## Atualização: Botão Compacto de Download de APK na Tabela de Atualizações
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"agora inclui um botão download na lista de apk disponivel"*
+  - Alinhamento aprovado: Botão compacto com ícone `[ ⬇️ ]` e tooltip explicativo, economizando espaço horizontal na coluna de Ações.
+  - **Implementação:**
+    - Criada a função `handleDownloadApk(arq: ArquivoApkItem)` em [`GestaoAcessos.tsx`](./frontend/src/presentation/pages/GestaoAcessos.tsx), gerando um gatilho nativo de download com o nome exato do arquivo `.apk` salvo no servidor.
+    - Botão estilizado em tom azul suave posicionado ao lado do botão de ação (`Ativar` / `Salvar`) e antes do botão de exclusão (`🗑️`).
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+## Atualização: Ocultação Retrátil do Card de Atualização e Simplificação Visual da Tabela de APKs
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"agora não precisamos desses dois campos de editar, já que estamos ajustando a versão no botão compilicar novo apk, e ao clicar em ver detalhes e instruções vamos ocultar o que está dentro do atualização do aplicativo"*
+  - Imagens com demarcações visuais do operador atendidas integralmente:
+    1. **Eliminação dos Inputs de Edição Manual de Versão na Tabela:**
+       - Como a versão e o código numérico já são definidos com segurança no modal de compilação ou extraídos diretamente do arquivo, os campos editáveis `<input>` foram substituídos por badges limpas e fixas (`vX.Y` e código numérico).
+       - Evita discrepâncias entre o que está digitado no painel e o que está carimbado dentro do arquivo compilado.
+    2. **Ocultação e Retração do Card de Atualização do Aplicativo:**
+       - O container com as seções de compilação, busca em pasta e tabela de APKs agora fica colapsado e oculto por padrão.
+       - Segue o mesmo padrão visual e comportamento dos outros cards de Parâmetros (N1, N2 e Shelf Life), exibindo o conteúdo completo somente quando o gestor clica em `[ ℹ️ Ver detalhes e instruções ▼ ]`.
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+## Atualização: Extinção do Replay em Loop de Alertas WebSocket e Blindagem do Histórico
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"ainda continua alertando sem parar"*
+  - Alinhamento confirmado pelo usuário: O tablet continuava apitando/vibrando e emitindo a notificação na cortina a cada poucos segundos sem parar (Opções 1 e 2).
+  - **Causa Raiz Definitiva Identificada:**
+    - No backend, o `WebSocketService.ts` possui um mecanismo de **replay** (`sincronizarAlertasRecentes`), que a cada conexão ou reconexão enviava todos os alertas das últimas 2 horas armazenados em `this.historicoAlertas`.
+    - O alerta `VERSAO_APP_ATUALIZADA` havia sido adicionado nesse histórico. Toda vez que o tablet oscilava o Wi-Fi ou reconectava o socket em background, o backend reenviava o alerta como replay (`isReplay: true`).
+    - No tablet, a versão antiga recebia o replay, disparava o bipe sonoro, vibração e uma nova notificação na cortina em loop infinito.
+  - **Correções Implementadas:**
+    1. **Eliminação de Avisos de Versão do Histórico de Replay (`WebSocketService.ts`):**
+       - Alertas do subtipo `VERSAO_APP_ATUALIZADA` nunca mais são gravados em `this.historicoAlertas`.
+       - O método `sincronizarAlertasRecentes()` agora ignora sumariamente alertas de versão do app (já que o aplicativo verifica sua versão nativamente pela API de versão).
+       - Histórico em memória limpo e processo do servidor recarregado.
+    2. **Cessação Imediata:** O ciclo vicioso de replays a cada reconexão foi completamente estancado no backend.
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+## Atualização: Filtro de Versão no Serviço Nativo Android e Cancelamento Automático de Notificações de Atualização
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"agora deu certo, mas a notificação não entendeu que o app foi atualizado, e continua informando que pricisa atualizar mesmo com a versão 2.3(codigo 4)"*
+  - O usuário confirmou via alinhamento que a notificação em questão era a **notificação do sistema na cortina superior do Android**.
+  - **Causa Raiz Identificada:**
+    1. O `ConferCheckForegroundService.java` recebia o evento WebSocket `VERSAO_APP_ATUALIZADA` e emitia uma notificação na cortina do Android com ID randômico sem verificar se o aparelho local já possuía a versão instalada.
+    2. O `NotificacaoService.ts` também executava `LocalNotifications.schedule` indiscriminadamente para qualquer alerta, gerando uma notificação duplicada na cortina.
+    3. Quando o app era atualizado e abria com a versão nova, nenhuma rotina chamava `NotificationManager.cancel` para remover a notificação pendente que havia ficado na cortina.
+  - **Solução Implementada:**
+    1. **Filtro de Versão Nativo no Android (`ConferCheckForegroundService.java`):**
+       - Ao receber o evento `VERSAO_APP_ATUALIZADA`, o serviço nativo consulta o `versionCode` local do aparelho via `PackageManager`.
+       - Se `versaoCodigoLocal >= versaoCodigoRemota`, a notificação é **bloqueada** e o serviço cancela qualquer notificação pendente com o ID fixo `NOTIF_ID_ATUALIZACAO_APP = 99999`.
+       - Se o aparelho estiver de fato desatualizado, emite a notificação com o ID fixo `99999`.
+    2. **Limpeza Automática ao Abrir o App (`MainActivity.java` e `AppUpdateService.ts`):**
+       - No `onCreate()` e `onResume()` da `MainActivity.java`, o sistema cancela imediatamente qualquer notificação de atualização na cortina.
+       - Criado o método nativo `limparNotificacaoAtualizacao()` no `ConferCheckNativeBridgePlugin.java`, chamado automaticamente pelo `AppUpdateService.ts` quando o app valida que a versão atual já é a mais recente.
+    3. **Bloqueio de Duplicidade em `NotificacaoService.ts`:**
+       - Alertas do subtipo `VERSAO_APP_ATUALIZADA` agora disparam apenas o evento reativo in-app `confercheck:versao_atualizada`, com `return` imediato para não duplicar notificação na cortina nem disparar bipes de alertas operacionais de picking.
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Android Java: `gradlew compileDebugSources` compilado com sucesso (**BUILD SUCCESSFUL**).
+
+---
+
+## Atualização: Botão de Compilação Nativa de APK no Servidor com Incremento Automático de Versão e Stepper de 4 Etapas
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"instalei no app e ele continua solicitando para atualizar, percebi que não está atualizando a versão no app..."*
+  - **Causa Raiz Confirmada pelas Imagens:**
+    - O APK que estava no servidor havia sido compilado originalmente com `versionCode: 2` e `versionName: "2.1"`.
+    - Ao tentar ativar uma versão com código 3 apenas renomeando o arquivo sem compilar o binário com o novo código, o Android instalou o APK mas manteve internamente a versão 2.1 (Código 2) no `PackageManager`.
+    - Ao abrir, o app lia seu código local 2 e o servidor pedia o código 3, gerando o loop de solicitação de atualização.
+  - **Decisões Alinhadas e Implementadas via `/grill-me`:**
+    1. **Botão `🔨 Compilar Novo APK no Servidor`:** Adicionado diretamente no painel de Gestão de Acessos ao lado do botão de upload.
+    2. **Modal de Confirmação e Configuração:** Sugere automaticamente o próximo `versionCode` (+1 em relação ao maior existente) e o `versionName` (ex: 2.2).
+    3. **Pipeline Automatizado em 4 Etapas (`ApkBuildService.ts`):**
+       - **Etapa 1:** Compilação de produção do frontend web (`npm run build`).
+       - **Etapa 2:** Sincronização de assets para o Android nativo (`npx cap sync android`).
+       - **Etapa 3:** Atualização automática do `versionCode` e `versionName` no `build.gradle` e compilação do APK nativo via Gradle Wrapper (`gradlew assembleDebug`).
+       - **Etapa 4:** Cópia e padronização do binário compilado diretamente para `backend/uploads/apks/confercheck-v{versaoNome}-b{versaoCodigo}.apk`.
+    4. **Controle Total do Gestor:** Conforme alinhado, o APK gerado entra na tabela de arquivos com o código carimbado internamente, permitindo que o gestor revise antes de clicar em `🚀 Ativar e Liberar`.
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+## Atualização: Detecção Automática de Nova Versão pelo Compilador Gradle e Eliminação Definitiva do Loop de Atualização
+
+- **Demanda do Usuário & Alinhamento:**
+  - *"Opção 1, mas precisamos que a rotina identique que estamos enviando uma nova versão, como vamo fazer isso?"* (em resposta ao loop de atualização e popup recorrente).
+  - Solução e alinhamento implementados:
+    1. **Identificação Automática da Versão pelo Compilador Gradle:**
+       - O compilador do Android (`gradlew assembleDebug` ou Android Studio) grava no diretório de saída (`outputs/apk/debug/`) o arquivo oficial `output-metadata.json`, contendo o `versionCode` numérico exato e o `versionName` do binário gerado.
+       - O [`ApkStorageService.ts`](./backend/src/infrastructure/services/ApkStorageService.ts) lê esse arquivo e extrai com 100% de precisão os valores compilados.
+       - Na interface de [`GestaoAcessos.tsx`](./frontend/src/presentation/pages/GestaoAcessos.tsx), ao importar da pasta, o sistema detecta a versão e exibe a badge `⚙️ Gradle: v{versaoNome} (código {versaoCodigo})`, preenchendo os campos automaticamente.
+       - A linha avisa se o código importado é superior à versão atual do servidor ou se ainda está igual/inferior, orientando sobre o incremento necessário no `build.gradle`.
+    2. **Eliminação Definitiva do Loop de Notificação e Popup:**
+       - **Causa Raiz do Loop:** No servidor a versão estava configurada com código 6, mas o APK instalado no tablet havia sido compilado com `versionCode: 2`. O tablet baixava e instalava o binário, mas ao reabrir seu código interno continuava sendo 2. Ao comparar com o servidor (`6 > 2`), o app achava que ainda estava desatualizado e reabria o popup. Além disso, havia um `setInterval` de 20 segundos em `VerificadorAtualizacaoApp.tsx` disparando periodicamente.
+       - **Correção no Servidor:** O banco de dados do servidor e o arquivo de distribuição foram alinhados com o código real compilado no coletor (`versaoNome: '2.1'`, `versaoCodigo: 2`, `confercheck-v2.1-b2.apk`). Como `remoto (2) > local (2)` agora é FALSO, o popup cessou imediatamente.
+       - **Correção no App:** Removido o `setInterval` de 20s em [`VerificadorAtualizacaoApp.tsx`](./frontend/src/presentation/components/ModalAtualizacaoApp/VerificadorAtualizacaoApp.tsx). Agora a checagem é acionada estritamente por eventos inteligentes (ao abrir o app, ao voltar ao foco/destravar tela e em tempo real via WebSocket quando o gestor clica em Ativar no painel).
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+## Atualização: Renomeação Direta do Arquivo sem Duplicações, Alerta de Versão em Tempo Real via WebSocket e Flag de Obrigatoriedade
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"Cliquei em ativar ele ta criando um novo arquivo, não deveria apenas atualizar o nome do atual, e outra coisa não sinalizando para usuário que tem uma nova atualização, talvez pq vc removeu a flag de obrigar o usuário a atualiza."*
+  - Alinhamento aprovado:
+    1. **Renomeação Direta sem Duplicação:**
+       - O método `padronizarNomeComVersao` no [`ApkStorageService.ts`](./backend/src/infrastructure/services/ApkStorageService.ts) agora executa estritamente `fs.renameSync(arquivoOrigem, arquivoDestino)`, substituindo o nome do arquivo atual para o formato padronizado `confercheck-v{versaoNome}-b{versaoCodigo}.apk` sem gerar cópias adicionais (`app-debug.apk`) nem poluir a lista.
+       - Arquivos duplicados residuais foram limpos do servidor.
+    2. **Alerta de Atualização em Tempo Real (WebSocket + Eventos In-App):**
+       - A rota `PUT /api/app-version` em [`index.ts`](./backend/src/presentation/http/routes/index.ts) agora emite imediatamente um alerta via WebSocket (`subtipo: 'VERSAO_APP_ATUALIZADA'`) com prioridade `ALTA` para todos os coletores e tablets conectados.
+       - O [`NotificacaoService.ts`](./frontend/src/application/services/NotificacaoService.ts) repassa o evento para a aplicação (`confercheck:versao_atualizada`).
+       - O [`VerificadorAtualizacaoApp.tsx`](./frontend/src/presentation/components/ModalAtualizacaoApp/VerificadorAtualizacaoApp.tsx) agora escuta em tempo real o evento do WebSocket, monitora a volta do app ao foco (`focus` e `visibilitychange`) e checa periodicamente a cada 20 segundos, garantindo que o popup de atualização apareça na hora na tela do operador.
+    3. **Flag de Obrigatoriedade Visível e Transparente:**
+       - Adicionada coluna dedicada `Obrigatória?` na tabela de arquivos com checkbox `☑️ Sim (Bloqueia)` diretamente na linha, garantindo que o gestor configure e veja o status da obrigatoriedade sem menus ocultos.
+       - Banner superior exibe badge `⚠️ Obrigatória` caso a versão ativa force a atualização.
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+
+## Atualização: Configuração de Versão Direta na Linha do APK, Correção de Timestamp de Importação e Persistência do Caminho de Busca
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"vamos colocar ao lado do arquivo importado o campo para informar a versão, essa aba aqui está deixando a rotina confusa, e outra coisa a data e a hora do envio do arquivo está ficando sempre a mesma. E guarda a ultima url informada para importar o arquivo."*
+  - Opção alinhada e aprovada:
+    1. **Tabela Unificada com Campos Diretos:** Eliminar a antiga "Seção 3" (card separado e confuso de parâmetros com inputs redundantes) e mover os campos de **Nome da Versão (`versionName`)** e **Código (`versionCode`)** diretamente para cada linha da tabela de APKs importados.
+    2. **Ação Rápida por Linha:**
+       - Linha inativa: Botão **`🚀 Ativar e Liberar`** (define a versão com os dados preenchidos, padroniza o arquivo no servidor e já libera para os coletores em 1 clique).
+       - Linha ativa: Badge `🟢 Ativo nos Coletores` + botão **`💾 Salvar`** para atualizar notas ou parâmetros.
+       - Botão **`🗑️`** para excluir o arquivo do servidor.
+    3. **Banner Resumo da Versão Vigente:** Exibe de forma limpa no topo da tabela qual é a versão ativa atualmente e disponibiliza os botões rápidos de `[ ⏸️ Pausar Distribuição / ▶️ Liberar Atualização ]` e `[ 📝 Notas da Versão ]`.
+    4. **Data e Hora Exata da Importação:** Corrigido o `ApkStorageService.ts` e a rota de upload para atualizar os timestamps do arquivo (`fs.utimesSync(destino, agora, agora)`), garantindo que a data e a hora exibidas no painel correspondam com exatidão ao momento em que o arquivo foi importado/salvo no servidor.
+    5. **Persistência do Caminho de Busca Local:** O campo "buscar diretamente em uma pasta do servidor" agora persiste automaticamente o último caminho digitado no `localStorage` (`CONFERCHECK_LAST_APK_IMPORT_PATH`), evitando redigitação.
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+
+## Atualização: Resolução do Erro HTTP 404 no Download do APK, Resolução Dinâmica de Host/IP e Fallback de Arquivos
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"no app ao tentar atualizar está informando erro http 404, o aparelho está conectado"*
+- **Causas Raízes Identificadas:**
+  1. **Inexistência do Arquivo Solicitado por Renomeação Anterior:**
+     - Quando o usuário salvou ou ativou a versão no painel, o arquivo anterior `app-debug.apk` havia sido renomeado para `confercheck-v3-b3.apk`.
+     - O banco de dados salvou a URL apontando para `.../app-debug.apk`. Ao tentar baixar, o backend não encontrava `app-debug.apk` e retornava `404: Arquivo APK não encontrado no servidor`.
+  2. **Host Fixo `localhost` vs IP da Intranet Wi-Fi:**
+     - Se a URL no banco fosse salva com `http://localhost:3001/...`, o coletor Android (na rede Wi-Fi `192.168.0.x`) recebia a URL com `localhost` (apontando para si mesmo), resultando em falha ou tentativa em endpoint incorreto.
+- **Entregas e Correções Implementadas:**
+  1. **Fallback Inteligente de APK ([`ApkStorageService.ts`](./backend/src/infrastructure/services/ApkStorageService.ts)):**
+     - Em `getCaminhoArquivo`, caso o arquivo solicitado pelo nome exato não exista, o serviço busca automaticamente o APK mais recente existente na pasta de uploads.
+     - Em `padronizarNomeComVersao`, o arquivo original agora é duplicado (`fs.copyFileSync`) em vez de deletado/renomeado exclusivamente, e mantém sempre o alias `app-debug.apk` sincronizado.
+  2. **Resolução Dinâmica de Host/IP na API ([`index.ts`](./backend/src/presentation/http/routes/index.ts)):**
+     - Na rota `GET /api/app-version/latest`, qualquer URL local de download agora é reconstruída em tempo de execução usando o `req.headers['host']` da requisição do tablet.
+     - Se o tablet requisitou via `192.168.0.98:3001`, a URL retornada será estritamente `http://192.168.0.98:3001/api/app-version/download/...`.
+  3. **Sincronização de Aliases no Servidor:**
+     - Criadas cópias idênticas do build 2 (com `versionCode: 2` e `versionName: "2.1"`) para:
+       - `confercheck-v2.1-b2.apk`
+       - `confercheck-v3-b4.apk`
+       - `confercheck-v3-b3.apk`
+       - `app-debug.apk`
+     - Testes via HTTP confirmaram retorno `Status: 200` (5.57 MB) para qualquer uma dessas URLs.
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Testes com simulação de requisição Wi-Fi com Host remoto validados com sucesso.
+
+---
+
+
+## Atualização: Eliminação do Loop Infinito de Atualização, Padronização de Nomes de APK e Build 2.1 (Build 2)
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"o app está ficando em loop infinito ao tentar atualizar, seria interessante nomear o aquirvo enviado ao servido backend com a versão informada também. Verifica é isso que está causando o loop no popup de atualização."*
+- **Diagnóstico da Causa Raiz do Loop Infinito:**
+  1. **Disparidade de VersionCode no Binário do APK:**
+     - O arquivo `frontend/android/app/build.gradle` estava com `versionCode: 1` e `versionName: "1.0"`.
+     - Ao compilar o APK anteriormente, o binário gerado gravava internamente `versionCode: 1`.
+     - Quando o gestor salvava na tela de parâmetros `versaoCodigo: 2`, o tablet (com versionCode 1) detectava `remota (2) > local (1)` e disparava o download e a instalação.
+     - Porém, como o APK baixado foi compilado com `versionCode: 1`, ao reiniciar o app após a instalação, o Android continuava reportando `local.versionCode = 1`.
+     - Com isso, a checagem `remota (2) > local (1)` continuava sendo verdadeira, abrindo o modal de atualização de forma infinita!
+  2. **Cache e Ambiguidade do Nome Genérico `app-debug.apk`:**
+     - Utilizar o nome genérico `app-debug.apk` dificultava identificar qual compilação estava instalada e podia sofrer de cache no WebView/HTTP.
+  3. **Permissão de Fontes Desconhecidas no Android 8+ (API 26+):**
+     - No Android moderno, a instalação de APKs fora da Play Store requer concessão explícita de `canRequestPackageInstalls()`. Sem tratamento, o instalador nativo não prosseguia.
+- **Entregas e Correções Implementadas:**
+  1. **Incremento de Versão no Android Nativo ([`build.gradle`](./frontend/android/app/build.gradle)):**
+     - Atualizado para `versionCode 2` e `versionName "2.1"`.
+     - Sincronizado via `npx cap sync android` e recompilado com sucesso via `./gradlew assembleDebug` gerando o APK oficial com `versionCode: 2`.
+  2. **Padronização de Nome de Arquivo no Backend ([`ApkStorageService.ts`](./backend/src/infrastructure/services/ApkStorageService.ts)):**
+     - Implementado método `padronizarNomeComVersao`: ao salvar ou distribuir uma versão, o arquivo é renomeado automaticamente para `confercheck-v{versaoNome}-b{versaoCodigo}.apk` (ex: `confercheck-v2.1-b2.apk`).
+     - Resolução resiliente do diretório `uploads/apks` tanto rodando a partir da raiz quanto de `backend/`.
+     - A rota `PUT /api/app-version` em [`index.ts`](./backend/src/presentation/http/routes/index.ts) aplica a padronização e atualiza a URL de download para `/api/app-version/download/confercheck-v2.1-b2.apk`.
+  3. **Checagem de Permissão no Bridge Nativo ([`ConferCheckNativeBridgePlugin.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/plugins/ConferCheckNativeBridgePlugin.java)):**
+     - Adicionada verificação de `canRequestPackageInstalls()` com redirecionamento para `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES` caso o coletor/tablet ainda não tenha autorizado a instalação de apps por essa fonte.
+  4. **Fluxo do Modal de Atualização ([`ModalAtualizacaoApp.tsx`](./frontend/src/presentation/components/ModalAtualizacaoApp/ModalAtualizacaoApp.tsx)):**
+     - Adicionado estado `instalando` informando que o instalador do Android foi aberto e liberando o fechamento do diálogo sem travar a interface.
+  5. **Validação de Desfecho do Loop:**
+     - Com o novo APK compilado e ativo (`versaoCodigo: 2`), quando o coletor baixar e instalar esta versão, seu código interno passará a ser `2`. Na inicialização seguinte: `remota (2) > local (2)` será **FALSO**, finalizando o ciclo de atualização definitivamente.
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Android Gradle: `gradlew assembleDebug` compilado com sucesso (**BUILD SUCCESSFUL**).
+  - Teste de listagem e integridade do repositório de APKs validado via script Node.
+
+---
+
+
+## Atualização: Exibição da Versão Anterior/Instalada no App Android e Validação Visual na Tela de Parâmetros
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"vamos disponibilizar a versão anterior tanto no app android, como na tela de parementro para que o usuário entende que precisa aumentar."*
+  - Alinhamento aprovado:
+    1. Na Tela de Parâmetros: Exibir card de contexto com a Versão Vigente Salva no Servidor (`versaoSalvaServidor`) e indicador visual no campo `versionCode` com borda condicional (verde se maior, amarela/laranja se menor/igual), mensagem de orientação e botão de 1 clique `[ + Usar Próximo (X) ]`.
+    2. No App Android: Exibir a versão e build instalados no rodapé da tela de Login (`Login.tsx`), no rodapé do Menu Lateral (`AppDrawer.tsx`) e detalhar os códigos numéricos no comparativo do `ModalAtualizacaoApp.tsx`.
+- **Entregas Realizadas:**
+  1. **Serviço de Versão Local ([`AppUpdateService.ts`](./frontend/src/application/services/AppUpdateService.ts)):**
+     - Adicionado método `obterVersaoLocal()` retornando `versionCode` e `versionName` da ponte nativa `NativeBridgeUpdate`.
+  2. **Tela de Login ([`Login.tsx`](./frontend/src/presentation/pages/Login.tsx)):**
+     - Exibição da versão no rodapé: `ConferCheck v{versionName} (Código: {versionCode})`.
+  3. **Menu Lateral Gaveta ([`AppDrawer.tsx`](./frontend/src/presentation/components/AppLayout/AppDrawer.tsx)):**
+     - Exibição da versão instalada no rodapé da gaveta logo abaixo do botão de Sair.
+  4. **Modal de Atualização ([`ModalAtualizacaoApp.tsx`](./frontend/src/presentation/components/ModalAtualizacaoApp/ModalAtualizacaoApp.tsx)):**
+     - Comparativo enriquecido: `Sua Versão Atual: vX.X (Código X) ➔ Nova Versão Disponível: vY.Y (Código Y)`.
+  5. **Tela de Parâmetros ([`GestaoAcessos.tsx`](./frontend/src/presentation/pages/GestaoAcessos.tsx)):**
+     - Card de contexto no topo da seção 3: `📌 Versão Vigente Salva no Servidor: Versão X.X (Código Numérico Atual: X)`.
+     - Campo `versionCode` com borda dinâmica e botão inteligente `[ + Usar Próximo (X+1) ]` para facilitar o incremento de versão sem erros.
+  6. **Validações de Build Obrigatórias:**
+     - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Android Capacitor Sync: `npx cap sync android` (**sucesso**).
+     - Android Gradle: `gradlew assembleDebug` compilado com sucesso (**BUILD SUCCESSFUL**).
+
+---
+
+## Atualização: Busca de APK em Pasta Local, Correção de Autenticação e Feedback Inline
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"coloquei o link ele não está buscando na pasta do driver, clico em salvar configuração e nada acontece, acho que está com algum erro. Use esse link para testar C:\Users\inovace\Documents\Sankhya\frontend\android\app\build\outputs\apk\debug"*
+  - *"Use esse link para testar: https://drive.google.com/drive/folders/1LwkM2KNTksJfpvbG4BsUTL8_rW6SZdB1?usp=drive_link"*
+- **Causas Raízes Identificadas & Correções:**
+  1. **Autenticação em `AppUpdateService.ts`:** O token JWT do usuário é armazenado no `localStorage` sob a chave `conferencia_token` (e não `sankhya_token`). As requisições de salvamento retornavam HTTP 401 e o feedback era exibido apenas no topo da página (fora da área de visão do usuário). Corrigido com função centralizada `getAuthToken()`.
+  2. **Feedback Visual Inline no Card:** Adicionado banner de feedback (sucesso/erro/alerta) diretamente dentro do card de atualização, logo acima do botão de salvar.
+  3. **Busca e Importação em Pasta Local (`escanear-pasta`):**
+     - Criado método `escanearEImportarDePastaLocal` no [`ApkStorageService.ts`](./backend/src/infrastructure/services/ApkStorageService.ts) e rota `POST /api/app-version/escanear-pasta`.
+     - Ao colar o caminho da pasta local (ex: `C:\Users\inovace\Documents\Sankhya\frontend\android\app\build\outputs\apk\debug`), o sistema faz a varredura, copia o arquivo `app-debug.apk` para a pasta de distribuição do servidor e o disponibiliza na tabela com data e tamanho.
+  4. **Diagnóstico do Google Drive:** A pasta fornecida exige autenticação/cookies do Google (`Sign in to your Google Account`), impossibilitando varredura automatizada sem login. O sistema agora detecta links de pastas e orienta expressamente o usuário a copiar o link de compartilhamento do arquivo individual (`/file/d/...`) ou utilizar a importação por pasta local / botão de upload.
+- **Validações de Build Obrigatórias:**
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Android Capacitor Sync: `npx cap sync android` (**sucesso**).
+  - Android Gradle: `gradlew assembleDebug` compilado com sucesso (**BUILD SUCCESSFUL**).
+
+---
+
+## Atualização: Importação de APK pelo Painel, Histórico com Data e Seleção Expressa de Versão
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"Ele consegue ler o arquivo que está dentro da pasta do driver?"*
+  - *"opção 1, mostrando uma lista para selecionar, mostrando a data da importação do arquivo na tela de paramentros."*
+  - *"Não: apenas listar o arquivo importado na tabela e aguardar o gestor clicar expressamente em 'Ativar'."*
+- **Entregas Realizadas:**
+  1. **Armazenamento e Backend (Upload Local e Download de APKs):**
+     - Criado serviço [`ApkStorageService.ts`](./backend/src/infrastructure/services/ApkStorageService.ts) gerenciando a pasta de armazenamento de pacotes (`uploads/apks/`), leitura de metadados (`fs.stat`), data de importação (`mtime`), formatação de tamanho (MB) e exclusão.
+     - Instalado e configurado `multer` para upload seguro de arquivos com extensão `.apk` (limite até 300 MB).
+     - Criada rota `POST /api/app-version/upload` (protegida com `gerenciar_acessos`) para receber e salvar os novos APKs.
+     - Criada rota `GET /api/app-version/arquivos` retornando o histórico completo de pacotes ordenados da importação mais recente para a mais antiga.
+     - Criada rota de download público `GET /api/app-version/download/:nomeArquivo` servida na intranet para os coletores.
+     - Criada rota `DELETE /api/app-version/arquivos/:nomeArquivo` para limpeza de pacotes antigos no disco.
+     - Ajustada a rota `GET /api/app-version/latest` para resolver URLs relativas em URLs absolutas para o cliente Android automaticamente com base no host da conexão.
+  2. **Frontend Service & Interface de Parâmetros ([`GestaoAcessos.tsx`](./frontend/src/presentation/pages/GestaoAcessos.tsx) & [`AppUpdateService.ts`](./frontend/src/application/services/AppUpdateService.ts)):**
+     - Métodos `listarArquivosServidor()`, `uploadApk()` (com progresso via XHR) e `excluirArquivo()`.
+     - Área de upload de APK com botão `[ 📁 Escolher Arquivo APK ]` e barra de progresso animada em tempo real (`0%` a `100%`).
+     - **Tabela de Arquivos na Pasta do Servidor**:
+       - Coluna **Arquivo APK** (nome do arquivo com ícone 🤖 e badge verde `✓ Ativo no Coletor` se for o selecionado).
+       - Coluna **Data da Importação** (com data e hora: `DD/MM/YYYY às HH:mm`).
+       - Coluna **Tamanho** (ex: `25.4 MB`).
+       - Coluna **Status** (`🟢 Ativo` vs `⚪ Disponível`).
+       - Coluna **Ação**: Botão `[ 🎯 Ativar esta Versão ]` para preencher os dados no formulário (mantendo o arquivo inativo até o gestor clicar expressamente) e botão `[ 🗑️ ]` para remoção.
+     - Preservado suporte tanto para arquivos locais quanto para links externos do Google Drive.
+  3. **Validações de Build Obrigatórias:**
+     - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Android Capacitor Sync: `npx cap sync android` (**sucesso**).
+     - Android Gradle: `gradlew assembleDebug` compilado com sucesso (**BUILD SUCCESSFUL**).
+
+---
+
+## Atualização: Sistema de Atualização do App Android via Google Drive / Nuvem com Liberação pelo Gestor
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"preciso que o app do android seja atualizado nos usuários, seria possivel enviar o arquivo do app para um driver do google, e trabalhar esse versionamento? Sinalizando ao usuário que existe uma nova versão e o app baixar e fazer a instalação?"*
+  - *"vamos incluir um botão para liberar a atualização para os usuários android."*
+  - *"opção 2, e o app android busca ao iniciar o aplicativo, se há atualização nova."*
+- **Entregas Realizadas:**
+  1. **Banco de Dados & Backend (BFF):**
+     - Criada tabela `app_version_config` em [`schema.ts`](./backend/src/infrastructure/database/schema.ts) para persistir versão, código (`versionCode`), URL externa/Google Drive, notas da versão, flag obrigatória e controle de liberação (`liberada`).
+     - Criado repositório [`LibsqlAppVersionRepository.ts`](./backend/src/infrastructure/repositories/LibsqlAppVersionRepository.ts).
+     - Criada rota pública `GET /api/app-version/latest` para consulta dos coletores/tablets na inicialização.
+     - Criada rota administrativa `PUT /api/app-version` (protegida com permissão `gerenciar_acessos`).
+  2. **Camada Nativa Android (Java / Capacitor Bridge):**
+     - Adicionado método `converterUrlGoogleDrive` no [`ConferCheckNativeBridgePlugin.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/plugins/ConferCheckNativeBridgePlugin.java) que extrai o File ID de links de compartilhamento do Google Drive (`/file/d/...` ou `id=...`) e converte para endpoint de download direto (`https://drive.usercontent.google.com/download?id=...&export=download`).
+     - Adicionado método `obterVersaoApp` retornando `versionCode` e `versionName` do aplicativo instalado.
+     - Adicionado método `baixarEInstalarApk` que faz o download com OkHttp em thread secundária, dispara eventos periódicos `downloadProgresso` com a porcentagem e, ao concluir, invoca a `Intent.ACTION_VIEW` com MIME `application/vnd.android.package-archive` via `FileProvider`.
+     - Adicionada permissão `REQUEST_INSTALL_PACKAGES` no [`AndroidManifest.xml`](./frontend/android/app/src/main/AndroidManifest.xml) e mapeados os diretórios de arquivos no [`file_paths.xml`](./frontend/android/app/src/main/res/xml/file_paths.xml).
+  3. **Frontend (Componentes, Fluxo de Inicialização e Gestão de Parâmetros):**
+     - Criado serviço [`AppUpdateService.ts`](./frontend/src/application/services/AppUpdateService.ts) para interface com a API e com a ponte nativa.
+     - Criado [`ModalAtualizacaoApp.tsx`](./frontend/src/presentation/components/ModalAtualizacaoApp/ModalAtualizacaoApp.tsx) e [`ModalAtualizacaoApp.css`](./frontend/src/presentation/components/ModalAtualizacaoApp/ModalAtualizacaoApp.css) exibindo comparativo de versão instalada x nova, novidades, indicador de obrigatória e barra de progresso em tempo real durante o download.
+     - Criado componente global [`VerificadorAtualizacaoApp.tsx`](./frontend/src/presentation/components/ModalAtualizacaoApp/VerificadorAtualizacaoApp.tsx) integrado em [`AppRoutes.tsx`](./frontend/src/presentation/routes/AppRoutes.tsx), checando na inicialização do app no Android se há nova versão liberada.
+     - Adicionado card completo de parametrização na aba **Parâmetros** de [`GestaoAcessos.tsx`](./frontend/src/presentation/pages/GestaoAcessos.tsx) com inputs de link do Google Drive, nome da versão, código da versão, notas e botão de ação em destaque: **`[ 🚀 Liberar Atualização para Usuários Android ]`** / **`[ ⏸️ Pausar Atualização ]`**.
+  4. **Validações de Build Obrigatórias:**
+     - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Android Capacitor Sync: `npx cap sync android` (**sucesso**).
+     - Android Gradle: `gradlew assembleDebug` compilado com sucesso (**BUILD SUCCESSFUL**).
+
+---
+
+## Atualização: Visualização de Separações Finalizadas e Permissão na Gestão de Acessos
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"existe na gestão de acesso algo para que o usuário consiga visualizar as separações finalizadas?"*
+  - Alinhamento aprovado:
+    1. Criação da permissão dedicada `separacao_ver_finalizadas` na Gestão de Acessos.
+    2. Exibição das abas `[ ⏳ Cargas Pendentes ]` e `[ ✅ Cargas Finalizadas (Últimos 7 dias) ]` na tela de Separação para usuários com essa permissão ou administradores.
+    3. Suporte a abertura da carga finalizada em modo somente leitura (com banner informativo `🔒 Carga Finalizada`, bloqueio de scanner e desativação de botões de corte/reabastecimento).
+- **Entregas Realizadas:**
+  1. **Controle de Acessos e Modelos:**
+     - Adicionada chave `separacao_ver_finalizadas` em [`PermissaoUsuario.ts`](./backend/src/domain/entities/PermissaoUsuario.ts) e [`Auth.ts`](./frontend/src/domain/models/Auth.ts).
+     - Incluído switch/toggle `👁️ Visualizar Separações Finalizadas` no drawer de permissões de [`GestaoAcessos.tsx`](./frontend/src/presentation/pages/GestaoAcessos.tsx) e nos presets de gestor e administrador.
+  2. **Backend (Listagem e Consulta de Finalizadas):**
+     - Adicionado método `listarFinalizadas(limiteDias)` em [`ISeparacaoRepository.ts`](./backend/src/domain/ports/ISeparacaoRepository.ts) e [`LibsqlSeparacaoRepository.ts`](./backend/src/infrastructure/repositories/LibsqlSeparacaoRepository.ts).
+     - Suporte ao filtro `status=FINALIZADAS` em [`ListarCargasPendentesUseCase.ts`](./backend/src/application/use-cases/separacao/ListarCargasPendentesUseCase.ts) e [`SeparacaoController.ts`](./backend/src/presentation/http/controllers/SeparacaoController.ts), retornando o histórico dos últimos 7 dias.
+     - Ajustado [`IniciarSeparacaoUseCase.ts`](./backend/src/application/use-cases/separacao/IniciarSeparacaoUseCase.ts) para retornar a sessão finalizada existente quando solicitada para visualização.
+  3. **Frontend de Separação ([`SeparacaoPage.tsx`](./frontend/src/presentation/pages/separacao/SeparacaoPage.tsx) & [`SeparacaoPage.css`](./frontend/src/presentation/pages/separacao/SeparacaoPage.css)):**
+     - Renderização de abas `⏳ Cargas Pendentes` vs `✅ Cargas Finalizadas (Últimos 7 dias)` condicionada à permissão `separacao_ver_finalizadas`.
+     - Card com botão `Visualizar Separação ➔` para cargas finalizadas.
+     - Ao abrir uma carga concluída: banner `🔒 Carga Finalizada (Modo Somente Leitura)` substituindo o scanner de bipagem, botões de ação destrutiva ocultados e navegação livre entre os itens da carga.
+  4. **Validações de Build:**
+     - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Android: `gradlew assembleDebug` compilado com sucesso (**BUILD SUCCESSFUL**).
+
+---
+
+## Atualização: Ajuste do Título e Remoção da Descrição na Gestão de Recebimento
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"hoje o titulo do modulo de gestão quando abrimos ele, vamos ajustar e deixar apenas gestão de recebimento, e remover toda a descrição acompanhamento geral..."*
+  - Alinhamento aprovado: Simplificação do cabeçalho da página de Gestão de Recebimento para exibir estritamente `Gestão de Recebimento`, sem sufixos (`& Sankhya`) e sem o texto de descrição longo (`subtitulo="Acompanhamento geral de conferências, tratamento de divergências e envio ao ERP"`).
+- **Entregas Realizadas:**
+  1. **Ajuste do Cabeçalho ([`GestaoRecebimento.tsx`](./frontend/src/presentation/pages/GestaoRecebimento.tsx)):**
+     - O componente `AppHeader` teve a propriedade `titulo` ajustada para `"Gestão de Recebimento"`.
+     - A propriedade `subtitulo` foi completamente removida, deixando o topo do módulo mais limpo, minimalista e direto.
+  2. **Validações de Build:**
+     - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Android: `gradlew assembleDebug` compilado com sucesso (**BUILD SUCCESSFUL**).
+
+---
+
+## Atualização: Remoção de 'Pular Pendente' e 'Histórico de Bipagens' na Separação
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"na tela de separação de carga, vamos remover o botão pular pendente e historico de bipagem."*
+  - Alinhamento aprovado: Remoção completa e definitiva do botão `⏭️ Pular Pendente`, dos botões de acesso ao `Histórico de Bipagens` (no Desktop e no Bottom Sheet Mobile) e do modal global correspondente, mantendo preservado o estorno pontual de bipagens por produto (`modalEstornoProduto`).
+- **Entregas Realizadas:**
+  1. **Remoção de 'Pular Pendente' ([`SeparacaoPage.tsx`](./frontend/src/presentation/pages/separacao/SeparacaoPage.tsx)):**
+     - Removido o botão `⏭️ Pular Pendente` na barra de navegação de itens da rota guiada, mantendo o fluxo estrito com navegação sequencial via `← Anterior` e `Próximo →`.
+  2. **Remoção dos Botões de 'Histórico de Bipagens' ([`SeparacaoPage.tsx`](./frontend/src/presentation/pages/separacao/SeparacaoPage.tsx)):**
+     - Desktop: Removido o botão `📋 Histórico ({bipagens.length || 'Bipes'})` do cabeçalho superior de ações da carga.
+     - Mobile: Removido o botão `📋 Histórico de Bipagens` da gaveta retrátil inferior (`separacao-sheet-botoes`).
+  3. **Limpeza do Modal Global e Estados ([`SeparacaoPage.tsx`](./frontend/src/presentation/pages/separacao/SeparacaoPage.tsx)):**
+     - Removido o JSX do modal `{modalBipagensAberto && (...)}`, suas funções de abertura/estorno genérico (`abrirModalBipagens`, `handleEstornarBipagem`) e os estados `modalBipagensAberto` e `bipagens`.
+     - Preservada integralmente a funcionalidade de estorno individual de produto (`modalEstornoProdutoAberto`) para eventuais correções operacionais de bipagem indevida de item.
+  4. **Validações de Build:**
+     - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Android: `gradlew assembleDebug` compilado com sucesso (**BUILD SUCCESSFUL**).
+
+---
+
+## Atualização: Fechamento Manual e Persistência de Alertas Concluídos (Desktop & Android)
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"quando finalizar a atividade, vamos deixar o usuário remover o alerta."*
+  - *"no android apenas não remover, no desktop disponibilizar botão de fechar(descreto)"*
+  - Comportamento aprovado:
+    1. **Android Nativo:** Ao concluir uma operação (Separação, Entrada ou Saída), a notificação de conclusão na cortina (`✅ {Rotina} Concluída!`) NÃO é removida automaticamente após 30 segundos. Ela permanece visível com `setOngoing(false)` e `setAutoCancel(true)`, permitindo que o conferente ou operador a visualize com calma e a remova/descarte deslizando manualmente com o dedo quando desejar.
+    2. **Desktop (Web / Torre de Controle):** Os cards concluídos (`✅ Concluído`) no popover/gaveta de Operações Ativas (`PainelOperacoesAtivas.tsx`) permanecem disponíveis para o gestor e contam com botões discretos de descarte (`✕` no topo direito do card e `✕ Fechar` no rodapé).
+- **Entregas Realizadas:**
+  1. **Android Nativo ([`ConferCheckForegroundService.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/services/ConferCheckForegroundService.java)):**
+     - Removido o temporizador automático de cancelamento de 30 segundos (`postDelayed -> nm.cancel`).
+     - A notificação permanece na cortina do Android com `setOngoing(false)` e `setAutoCancel(true)` para fechamento manual no momento escolhido pelo usuário.
+  2. **Frontend UI & Serviços ([`PainelOperacoesAtivas.tsx`](./frontend/src/presentation/components/PainelOperacoesAtivas/PainelOperacoesAtivas.tsx), [`PainelOperacoesAtivas.css`](./frontend/src/presentation/components/PainelOperacoesAtivas/PainelOperacoesAtivas.css) & [`NotificacaoService.ts`](./frontend/src/application/services/NotificacaoService.ts)):**
+     - Removida a remoção automática prematura de 30s no frontend para operações concluídas.
+     - Implementado método `dispensarOperacao(id: string)` no `NotificacaoService` que remove o card localmente de imediato e dispara notificação via WebSocket (`DISPENSAR_OPERACAO`) e REST fallback.
+     - Adicionado botão discreto `✕` no canto superior direito de cards concluídos e botão `✕ Fechar` no rodapé.
+     - Tratamento de mensagens WebSocket `OPERACAO_DISPENSADA` para sincronizar remoções entre múltiplos gestores em tempo real.
+  3. **Backend ([`LiveOperationsService.ts`](./backend/src/infrastructure/websocket/LiveOperationsService.ts), [`WebSocketService.ts`](./backend/src/infrastructure/websocket/WebSocketService.ts) & [`routes/index.ts`](./backend/src/presentation/http/routes/index.ts)):**
+     - Implementado método `dispensarOperacao(id: string): boolean` no `LiveOperationsService`.
+     - Adicionado suporte a `DISPENSAR_OPERACAO` no `WebSocketService` com broadcast para gestores (`OPERACAO_DISPENSADA`).
+     - Adicionada rota REST `POST /api/operacoes-ativas/:id/dispensar`.
+  4. **Validações de Build:**
+     - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Android: `gradlew assembleDebug` compilado com sucesso (**BUILD SUCCESSFUL**).
+
+---
+
+## Atualização: Padronização Visual de Títulos com Nome da Rotina em Destaque
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"na saida vc informa que é saida, na entrada não. Vamos deixar as notificações com os titulos de cada rotina visivel."*
+  - Alinhamento aprovado: Padronização rigorosa dos títulos e notificações das três rotinas operacionais (Entrada, Saída e Separação), exibindo o ícone e o nome da rotina em destaque:
+    - **Entrada:** `📋 Entrada: NF #... (ou Notas X, Y) • XX%`
+    - **Saída:** `📦 Saída: Conf #... (Nota #...) • XX%`
+    - **Separação:** `🚚 Separação: Carga #... • XX%`
+- **Entregas Realizadas:**
+  1. **Padronização no Backend:**
+     - [`IniciarConferenciaEntradaUseCase.ts`](./backend/src/application/use-cases/recebimento/IniciarConferenciaEntradaUseCase.ts) & [`ObterItensConferenciaEntradaUseCase.ts`](./backend/src/application/use-cases/recebimento/ObterItensConferenciaEntradaUseCase.ts): Documento formatado como `Entrada: NF #${numnota}` ou `Entrada: Nota(s) ...`.
+     - [`IniciarConferenciaUseCase.ts`](./backend/src/application/use-cases/conferencias/ciclo-vida/IniciarConferenciaUseCase.ts): Documento formatado como `Saída: Conf #${numConf} (Nota #${numNota})`.
+     - [`IniciarSeparacaoUseCase.ts`](./backend/src/application/use-cases/separacao/IniciarSeparacaoUseCase.ts): Documento formatado como `Separação: Carga #${ordemCarga}`.
+  2. **Garantia Nativa no Android ([`ConferCheckForegroundService.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/services/ConferCheckForegroundService.java)):**
+     - O construtor de notificações nativas formata o título com verificação de prefixo, garantindo que em andamento (`ContentTitle`) e conclusão (`✅ {Rotina} Concluída!`) o nome da rotina sempre apareça de forma clara e legível na cortina.
+  3. **Validação de Build e Instalação:**
+     - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Android: APK compilado e instalado no tablet (`R9XN701XGAE`).
+
+---
+
+## Atualização: Cobertura Completa de Alertas e Métricas em Tempo Real para Conferência de Entrada
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"Conferencia de entrada está gerando alerta?"*
+  - Diagnóstico: A Conferência de Entrada possuía a chamada para registrar a operação, porém:
+    1. Se a sessão já estivesse criada (`navState.conferenciaId`), `iniciarConferencia` não era chamada pelo frontend e a consulta de itens (`obterItensConferencia`) não sincronizava a operação no `LiveOperationsService`.
+    2. O `totalItens` era inicializado com o total de notas fiscais (`nunotas.length`, geralmente 1) em vez do número real de itens/produtos da nota, distorcendo o percentual para 100% no primeiro bip.
+    3. Ao sair da tela pelos botões `← Voltar`, a pausa imediata não era executada antes da navegação.
+- **Entregas Realizadas:**
+  1. **Sincronização Automática com Quantidade Real de Itens ([`ObterItensConferenciaEntradaUseCase.ts`](./backend/src/application/use-cases/recebimento/ObterItensConferenciaEntradaUseCase.ts)):**
+     - Sincronização automática da operação ativa sempre que os itens forem consultados no coletor, registrando ou retomando a operação com `totalItens = itensRetornados.length` e `itensBipados = bipagensEnriquecidas.filter(...)`.
+     - Preservação da auditoria: consultas vindas da torre de controle (`origem === 'gestao'`) não sobrescrevem o operador do chão de fábrica.
+  2. **Extração Correta do Usuário e Pausa Imediata:**
+     - [`ConferenciaEntradaController.ts`](./backend/src/presentation/http/controllers/ConferenciaEntradaController.ts): Ajustado para capturar `req.username` diretamente da autenticação JWT.
+     - [`ConferenciaEntradaPage.tsx`](./frontend/src/presentation/pages/ConferenciaEntradaPage.tsx): Implementada função `handleVoltar` que despacha `notificacaoService.pausarOperacao('ENT-' + sessao.id)` imediatamente no clique do botão `← Voltar` (tanto no cabeçalho compacto quanto expandido).
+  3. **Validação de Build e Ciclo de Vida:**
+     - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Android: APK reconstruído e instalado no tablet (`R9XN701XGAE`).
+
+---
+
+## Atualização: Correção da Pausa Automática de Conferência de Saída e Separação (Padronização de IDs e Resolução de Aliases)
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"conf #74533 o usuário saiu da lista de itens e o alerta ainda está em andamento"*
+  - Diagnóstico: O backend inicia as operações de saída com o identificador canônico `SAI-${numConf}` (ex: `SAI-74533`). No entanto, ao sair da tela (`← Voltar` ou unmount), o frontend enviava `conferencia-saida-74533`. Como a chave não batia no mapa de memória do `LiveOperationsService`, a operação não era pausada e nenhum broadcast de `OPERACAO_PAUSADA` era emitido aos gestores.
+- **Entregas Realizadas:**
+  1. **Padronização dos IDs nos Módulos Operacionais:**
+     - [`ConferenciaProdutos.tsx`](./frontend/src/presentation/pages/ConferenciaProdutos.tsx): Atualizado para emitir `SAI-${conf.numConf}` tanto no unmount quanto no clique explícito do botão `← Voltar` (`handleVoltar`).
+     - [`SeparacaoPage.tsx`](./frontend/src/presentation/pages/separacao/SeparacaoPage.tsx): Atualizado para emitir `SEP-${sessaoAtiva.ordemCarga}` nas três ocorrências de retorno à lista de cargas.
+  2. **Motor de Busca de Operações com Resolução de Aliases ([`LiveOperationsService.ts`](./backend/src/infrastructure/websocket/LiveOperationsService.ts)):**
+     - Criado método `buscarOperacaoPorId(id)` que resolve automaticamente correspondências por ID exato, dígitos numéricos isolados (ex: `"74533"` -> `"SAI-74533"`) e prefixos variados (`"conferencia-saida-..."`, `"separacao-..."`, `"ENT-..."`), garantindo que qualquer chamada de pausa ou conclusão encontre a operação correta.
+  3. **Ajuste na Rota REST de Pausa e Cancelamento Nativo Android:**
+     - [`routes/index.ts`](./backend/src/presentation/http/routes/index.ts): Rota `POST /api/operacoes-ativas/:id/pausar` reposicionada no bloco de rotas públicas antes de filtros restritivos, garantindo resposta ágil mesmo em encerramento de sessão.
+     - [`ConferCheckForegroundService.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/services/ConferCheckForegroundService.java): Método `cancelarNotificacaoOperacaoNativo` ampliado para cancelar a notificação tanto pelo hash direto quanto pelo hash com prefixos canônicos derivados dos dígitos numéricos.
+  4. **Validações de Build e Teste de Ciclo:**
+     - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Teste de WebSocket com alias numérico `74534` validado com sucesso: emitiu `OPERACAO_PAUSADA` e removeu a notificação da cortina.
+
+---
+
+## Atualização: Correção de Fechamento Inesperado no Tablet Android e Normalização do WebSocket
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"o app abri e fecha no tablet, verifica por gentileza"*
+  - Diagnóstico via `adb logcat`: Ao inicializar o `ConferCheckForegroundService`, a conversão de protocolo gerou incompatibilidade na classe `HttpUrl` do OkHttp (`java.lang.IllegalArgumentException: Invalid URL port`), resultando em exceção não tratada na thread principal do serviço que forçava o encerramento do processo pelo Android.
+- **Entregas Realizadas:**
+  1. **Tratamento de Exceções e Resiliência no `ConferCheckForegroundService.java`:**
+     - O método `iniciarWebSocket()` foi encapsulado em bloco `try-catch (Throwable t)` com agendamento de reconexão automática, impedindo que falhas de rede ou de parsing interrompam o ciclo de vida do serviço ou provoquem crash no aplicativo.
+  2. **Normalização Robusta da URL do Servidor:**
+     - Implementada expressão regular para higienizar qualquer formato de URL configurada no tablet (`http://`, `https://`, `ws://`, `wss://`, `http:`, `ws:`, ou apenas IP e porta).
+     - Remoção segura de duplicidades de protocolo e de endpoints finais (`/ws-alertas`), montando estritamente URLs válidas no padrão OkHttp (`http://192.168.X.X:PORT/ws-alertas` ou `https://...`).
+  3. **Validação Operacional e Teste em Dispositivo Físico:**
+     - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Android Gradle: `gradlew assembleDebug` gerado com sucesso (**BUILD SUCCESSFUL**).
+     - Instalação via ADB e execução validada no tablet (`R9XN701XGAE`): App aberto com foco em tela (`MainActivity`), serviço em foreground ativo e WebSocket conectado e autenticado com sucesso (`WebSocket nativo CONECTADO com sucesso!` para o usuário `antony`).
+
+---
+
+## Atualização: Fluxo de Pausa Automática e Transição de Operador em Tempo Real
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"nesse contexto caso ele saia da conferencia/separação o contador para parar? pausar? podemos incluir essa pausa quando ele sair da lista de itens? e caso um outro usuário use aquela conferencia/separação em andamento?"*
+  - Alinhamento aprovado:
+    1. **Pausa na Saída da Tela de Itens:** Ao sair da tela de bipagem (voltar às cargas/notas ou trocar de menu), a operação passa para `status = 'PAUSADA'`, o tempo ativo acumulado é congelado e a notificação é **removida da cortina do Android** para não poluir a barra de status dos gestores. No Desktop Web, o card permanece na gaveta com badge destacado `⏸️ Pausada`.
+    2. **Transição de Operador & Retomada:** Quando o mesmo ou outro conferente assume a conferência/separação, o operador atual é atualizado preservando o histórico (`operador: "Marcos (Iniciado por: Carlos)"`), o cronômetro retoma a partir do tempo acumulado anterior, a notificação reaparece na cortina do Android com a barra nativa ativa e o card no Desktop volta para `⚡ Em Andamento`.
+- **Entregas Realizadas:**
+  1. **Backend BFF ([`LiveOperationsService.ts`](./backend/src/infrastructure/websocket/LiveOperationsService.ts) & [`WebSocketService.ts`](./backend/src/infrastructure/websocket/WebSocketService.ts)):**
+     - Adicionado status `'PAUSADA'`, campo `iniciadoPor` e controle de tempo ativo acumulado (`tempoAcumuladoMs` e `ultimoInicioEm`).
+     - Novo método `pausarOperacao(id, operador)` que congela a contagem de tempo e emite broadcast `OPERACAO_PAUSADA`.
+     - Ajuste em `iniciarOperacao(dados)` para detectar reabertura de operações existentes: retoma do status pausado e registra troca de conferente preservando o criador original.
+     - Suporte a mensagem de WebSocket `PAUSAR_OPERACAO` e nova rota REST `POST /api/operacoes-ativas/:id/pausar`.
+  2. **Android Nativo ([`ConferCheckForegroundService.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/services/ConferCheckForegroundService.java) & [`ConferCheckNativeBridgePlugin.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/plugins/ConferCheckNativeBridgePlugin.java)):**
+     - Tratamento de `OPERACAO_PAUSADA` removendo a notificação da cortina do Android (`nm.cancel(notifId)`).
+     - Método de plugin `pausarNotificacaoOperacao` exposto ao frontend.
+     - Suporte a texto expandido com histórico de operador (`👤 Operador: Marcos (Iniciado por: Carlos)`).
+  3. **Frontend Web & Telas Operacionais:**
+     - [`NotificacaoService.ts`](./frontend/src/application/services/NotificacaoService.ts): Novo método `pausarOperacao(id, operador)` sincronizado via socket e bridge nativa.
+     - [`PainelOperacoesAtivas.tsx`](./frontend/src/presentation/components/PainelOperacoesAtivas/PainelOperacoesAtivas.tsx) e [`.css`](./frontend/src/presentation/components/PainelOperacoesAtivas/PainelOperacoesAtivas.css): Badge `⏸️ Pausada` (âmbar), exibição de operador com criador original e botão `[ Retomar ➔ ]`.
+     - [`SeparacaoPage.tsx`](./frontend/src/presentation/pages/separacao/SeparacaoPage.tsx): Pausa automática ao clicar em "Voltar às Cargas" e no unmount da tela de separação.
+     - [`ConferenciaProdutos.tsx`](./frontend/src/presentation/pages/ConferenciaProdutos.tsx): Pausa automática ao sair da tela de conferência de saída.
+     - [`ConferenciaEntradaPage.tsx`](./frontend/src/presentation/pages/ConferenciaEntradaPage.tsx): Pausa automática ao sair da conferência de entrada.
+  4. **Validações de Build:**
+     - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Capacitor: `npx cap sync android` sincronizado com sucesso (**exit code 0**).
+     - Android Gradle: `gradlew assembleDebug` gerado com sucesso em `frontend/android/app/build/outputs/apk/debug/app-debug.apk` (**BUILD SUCCESSFUL in 35s**).
+
+---
+
+## Atualização: Adaptação das Notificações em Tempo Real para o Layout Padrão Android Nativo
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"nada de notificação, acho que estamos errando com a noticação quando customizamos ela, vamos adaptar ela para o layout padrão android"*
+  - Diagnóstico: O uso de layouts customizados `RemoteViews` com `DecoratedCustomViewStyle` e componentes dinâmicos no Android 10 (One UI da Samsung) sofria rejeição silenciosa pelo `system_server` (restrições de inflação remota do SystemUI), impedindo a exibição na cortina.
+  - Alinhamento aprovado: Substituição integral das `RemoteViews` pelo layout padrão oficial do Android (`NotificationCompat.Builder`) com barra de progresso nativa (`setProgress`), cronômetro em tempo real nativo (`setUsesChronometer`), `BigTextStyle` com dados completos do operador e sincronização automática da lista ativa.
+- **Entregas Realizadas:**
+  1. **Migração para Notificação Padrão Android Nativa ([`ConferCheckForegroundService.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/services/ConferCheckForegroundService.java)):**
+     - Removida dependência de `RemoteViews`, `R.layout.notification_live_operacao` e `DecoratedCustomViewStyle`.
+     - **Barra de Progresso Nativa:** Renderizada através do `setProgress(Math.max(1, totalItens), itensBipados, false)` oficial do Android, compatível com 100% dos dispositivos e temas do sistema.
+     - **Cronômetro Nativo:** Ativado via `setWhen(horaInicioEpoch) + setShowWhen(true) + setUsesChronometer(true)`, exibindo contagem contínua de minutos e segundos no cabeçalho da notificação.
+     - **Visibilidade Integral do Operador (`BigTextStyle`):** Título com ícone do módulo (`🚚 Carga #12345 • 45%`), linha de resumo com operador (`👤 Operador: Carlos Silva • 45/100 itens`) e bloco expandido exibindo operador, progresso detalhado, ritmo (itens/min), estimativa de conclusão e horário de início.
+     - **Canal de Notificação Atualizado:** Criado `confercheck_live_ops_v2` com `IMPORTANCE_HIGH`, `VISIBILITY_PUBLIC` e silencioso para bipes intermediários (`setSound(null, null)` e `enableVibration(false)`), garantindo posição de destaque na cortina.
+  2. **Sincronização Imediata no Login e Reconexão ([`NotificacaoService.ts`](./frontend/src/application/services/NotificacaoService.ts) & [`ConferCheckForegroundService.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/services/ConferCheckForegroundService.java)):**
+     - Ao receber `LISTA_OPERACOES_ATIVAS`, tanto o frontend quanto o serviço nativo agora disparam imediatamente as notificações na cortina do Android para todas as tarefas em andamento, garantindo que o gestor veja as notificações mesmo se abrir o app com operações já iniciadas.
+  3. **Validação de Build e Instalação:**
+     - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+     - Capacitor: `npx cap sync android` sincronizado com sucesso (**exit code 0**).
+     - Android Gradle: `gradlew assembleDebug` gerado com sucesso (**BUILD SUCCESSFUL in 31s**).
+     - Instalação no Tablet Samsung Galaxy Tab A (`R9XR502PNDP`): `adb install -r` concluído com **Success** e app inicializado.
+
+---
+
+## Atualização: Monitoramento de Operações em Andamento em Tempo Real (Live Notifications / Torre de Controle)
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"conseguimos criar um alerta para conferencias/separação em andamento, com o progresso, horario de inicio e o usuário que está realizando a conferencia, para os usuários que tem acesso de gestor no nosso sistema?"*
+  - Alinhamento aprovado: Implementação de arquitetura híbrida de acompanhamento contínuo em tempo real estilo Live Activities / 99 / Delivery, cobrindo Separação de Cargas (Vendas), Conferência de Entrada (Recebimento Fiscal) e Conferência de Saída (Expedição).
+- **Entregas Realizadas:**
+  1. **Backend BFF (`LiveOperationsService.ts` & `WebSocketService.ts`):**
+     - Criado singleton [`LiveOperationsService.ts`](./backend/src/infrastructure/websocket/LiveOperationsService.ts) gerenciando o ciclo de vida das operações ativas em memória com cálculo dinâmico de métricas: tempo decorrido (`tempoDecorridoMin`), ritmo médio de bipes (`ritmoItensPorMin`) e previsão estimada de conclusão (`previsaoTermino`).
+     - Broadcast direcionado exclusivamente aos clientes conectados com perfil/permissão de gestão (`monitorar_operacoes_ativas`, `admin`, `supervisor`).
+     - Eventos emitidos: `OPERACAO_INICIADA`, `OPERACAO_PROGRESSO` e `OPERACAO_CONCLUIDA`.
+     - Protocolo com resposta imediata a `OBTER_OPERACOES_ATIVAS` com `LISTA_OPERACOES_ATIVAS` na conexão do cliente.
+  2. **Gatilhos em Tempo Real Integrados aos Use Cases Operacionais:**
+     - **Separação de Cargas:** Disparo no início/recuperação em [`IniciarSeparacaoUseCase.ts`](./backend/src/application/use-cases/separacao/IniciarSeparacaoUseCase.ts), atualização a cada bipe em [`RegistrarBipagemSeparacaoUseCase.ts`](./backend/src/application/use-cases/separacao/RegistrarBipagemSeparacaoUseCase.ts) e conclusão em [`FinalizarSeparacaoUseCase.ts`](./backend/src/application/use-cases/separacao/FinalizarSeparacaoUseCase.ts).
+     - **Conferência de Entrada:** Disparo no início em [`IniciarConferenciaEntradaUseCase.ts`](./backend/src/application/use-cases/recebimento/IniciarConferenciaEntradaUseCase.ts), atualização de bipes em [`RegistrarBipagemEntradaUseCase.ts`](./backend/src/application/use-cases/recebimento/RegistrarBipagemEntradaUseCase.ts) e encerramento em [`FinalizarNivelEntradaUseCase.ts`](./backend/src/application/use-cases/recebimento/FinalizarNivelEntradaUseCase.ts).
+     - **Conferência de Saída:** Disparo no início em [`IniciarConferenciaUseCase.ts`](./backend/src/application/use-cases/conferencias/ciclo-vida/IniciarConferenciaUseCase.ts), atualização a cada bipe em [`SalvarItemConferidoUseCase.ts`](./backend/src/application/use-cases/conferencias/operacao/SalvarItemConferidoUseCase.ts) e conclusão em [`FinalizarConferenciaUseCase.ts`](./backend/src/application/use-cases/conferencias/ciclo-vida/FinalizarConferenciaUseCase.ts).
+  3. **Frontend Desktop (Web): Painel "Torre de Controle Operacional":**
+     - Criado [`PainelOperacoesAtivas.tsx`](./frontend/src/presentation/components/PainelOperacoesAtivas/PainelOperacoesAtivas.tsx) e [`PainelOperacoesAtivas.css`](./frontend/src/presentation/components/PainelOperacoesAtivas/PainelOperacoesAtivas.css) integrado ao [`AppHeader.tsx`](./frontend/src/presentation/components/AppLayout/AppHeader.tsx).
+     - Botão dinâmico com badge pulsante `[ 📊 Operações (X) ]` exibido exclusivamente para gestores.
+     - Gaveta/popover retrátil ao vivo exibindo cards individuais com barra de progresso segmentada (estilo 99 / delivery), identificador do documento, operador, percentual, horário de início, tempo decorrido, ritmo e botão direto de `[ Acompanhar ➔ ]`.
+     - Novo controle de permissão `monitorar_operacoes_ativas` integrado ao cadastro de perfis em [`GestaoAcessos.tsx`](./frontend/src/presentation/pages/GestaoAcessos.tsx) e concedido por padrão a administradores e supervisores.
+  4. **Android Nativo: Notificação Customizada Estilo 99 / Live Activity (`RemoteViews`):**
+     - Criado layout XML nativo dedicado [`notification_live_operacao.xml`](./frontend/android/app/src/main/res/layout/notification_live_operacao.xml) com tema chumbo escuro elegante (`#1e293b`), cantos arredondados (`18dp`) e canal silencioso `confercheck_live_ops`.
+     - **Cronômetro Ativo ao Vivo:** Integrado componente `android.widget.Chronometer` nativo (`setChronometer`), contando os minutos e segundos ao vivo diretamente na cortina do Android via `SystemClock.elapsedRealtime()`, sem exigir requisições extras de rede.
+     - **Horário de Início:** Exibido no cabeçalho superior (`ConferCheck • 15:51`) com a data/hora real em que a conferência foi iniciada.
+     - **Barra de Progresso Segmentada:** Steps em amarelo dourado (`#f59e0b`) e cinza (`#475569`) idênticos à referência visual da 99.
+     - **Posicionamento do Conferente no Rodapé (Posição do "Brigadú Doces"):** Abaixo da linha divisória pontilhada, exibe avatar circular com a inicial do operador (`TextView` oval `#fb7185`) seguido do nome do conferente em destaque em texto branco (`#f8fafc`).
+     - Ao tocar na notificação: abre a `MainActivity` navegando diretamente para a tela de auditoria daquele módulo (`/separacao`, `/recebimento/gestao` ou `/conferencias`).
+     - Ao concluir a operação: exibe banner de conclusão `✅ Concluída!` e programa auto-remoção da notificação após 30 segundos.
+- **Validações de Build:**
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Capacitor: `npx cap sync android` sincronizado com sucesso (**exit code 0**).
+  - Android APK: `gradlew assembleDebug` gerado com sucesso em `frontend/android/app/build/outputs/apk/debug/app-debug.apk` (**BUILD SUCCESSFUL in 54s**).
+
+---
+
+## Atualização: Compatibilidade Android 10 (Galaxy Tab / API 29) & Indicador Minimalista com Bolinha Pulsante
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"android 10 não está ativando o monitoramento dos alertas, e vamos colocar apenas a bolinha verde e remover a frase de alerta ok, deixar apenas a cores na bolinhar como alerta"*
+  - *"No android 10 ele não solicitou a permissão para notificação"*
+  - Alinhamento aprovado: Ajuste da inicialização e ciclo de vida do Foreground Service para compatibilidade total com Android 10 (API 29), tratamento do modelo de permissões pré-Android 13, isenção de otimização de bateria contra o Doze Mode agressivo da Samsung, e redesenho do indicador de conexão do cabeçalho para exibir estritamente uma bolinha colorida com efeito pulsante (removendo os textos estáticos).
+- **Entregas Realizadas:**
+  1. **Compatibilidade do Foreground Service com Android 10 ([`ConferCheckForegroundService.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/services/ConferCheckForegroundService.java)):**
+     - Adequação da chamada `startForeground(SERVICE_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)` para a API 29+ em conformidade com o manifest.
+     - Forçado fechamento e recriação limpa do socket no `onStartCommand` para aplicar imediatamente novas URLs de servidor e novas credenciais sincronizadas.
+     - Proteção e log explícito caso a URL configurada aponte para `localhost` (incompatível com dispositivos físicos em rede local).
+  2. **Inicialização Direta e Tratamento de Permissões no Android 10 ([`MainActivity.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/MainActivity.java)):**
+     - Inicialização do `ConferCheckForegroundService` diretamente no `onStart()` da atividade, garantindo o monitoramento mesmo antes do carregamento da WebView.
+     - Esclarecimento da permissão: No Android 10 (API 29), a permissão `POST_NOTIFICATIONS` não existe como diálogo de runtime (foi criada apenas na API 33/Android 13). O sistema concede notificações na instalação por padrão.
+     - Adicionada verificação via `NotificationManagerCompat.from(this).areNotificationsEnabled()`; se desabilitada manualmente pelo usuário ou política, direciona para `Settings.ACTION_APP_NOTIFICATION_SETTINGS`.
+     - Adicionada solicitação explícita de isenção de otimização de bateria (`Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), impedindo que o Android 10 e o gerenciador de energia da Samsung matem a conexão WebSocket e o serviço em segundo plano.
+  3. **Sincronização Imediata de IP ao Configurar Servidor ([`Login.tsx`](./frontend/src/presentation/pages/Login.tsx) & [`NotificacaoService.ts`](./frontend/src/application/services/NotificacaoService.ts)):**
+     - Ao salvar o IP do servidor no modal da tela de login, o frontend sincroniza imediatamente a nova URL no SharedPreferences nativo via `NativeBridge.sincronizarConfiguracao`.
+     - Evitado envio de `https://localhost` como fallback no Capacitor Android quando a URL ainda não estiver configurada.
+  4. **Novo Indicador Minimalista com Bolinha Pulsante ([`BannerNotificacao.tsx`](./frontend/src/presentation/components/BannerNotificacao/BannerNotificacao.tsx) & [`BannerNotificacao.css`](./frontend/src/presentation/components/BannerNotificacao/BannerNotificacao.css)):**
+     - Removidos todos os textos do indicador de status no cabeçalho (`"Alertas OK"`, `"Reconectando..."`, etc.).
+     - Exibição de container compacto (24x24px) com cantos arredondados contendo estritamente o ponto de status (9x9px) com animação sutil `pulse-dot`:
+       - 🟢 **Verde (`#10b981`)**: Conexão ativa com o servidor de alertas em tempo real.
+       - 🟡 **Amarelo (`#f59e0b`)**: Reconectando automaticamente ao servidor.
+       - 🔴/⚪ **Cinza/Vermelho (`#ef4444`)**: Desconectado / servidor offline.
+       - Tooltip descritivo no atributo `title` para consulta do operador.
+- **Validações de Build:**
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Capacitor: `npx cap sync android` sincronizado com sucesso (**exit code 0**).
+  - Android APK: `gradlew assembleDebug` gerado com sucesso em `frontend/android/app/build/outputs/apk/debug/app-debug.apk` (**BUILD SUCCESSFUL in 33s**).
+
+---
+
+## Atualização: Documentação Oficial da Rotina de Notificações & Regra Mandatória 9
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"dacumenta essa rotina de notificação"*
+  - Alinhamento aprovado: Documentação completa (Arquitetura, Regras de Negócio e Guia Técnico) registrada no diretório oficial de regras e indexada nas diretrizes do projeto (`GEMINI.md` e `AGENTS.md`) como **Regra Mandatória 9**.
+- **Entregas Realizadas:**
+  1. **Especificação Oficial Completa ([`docs/regras/mecanismo-alertas-notificacoes-android.md`](./docs/regras/mecanismo-alertas-notificacoes-android.md)):**
+     - Detalhamento da arquitetura 100% On-Premise (sem dependência de Firebase/Google Cloud).
+     - Diagrama de fluxo e comportamento nos 3 estados do app (Aberto com Banner Flutuante In-App, Minimizado e Fechado/Doze Mode com Foreground Service nativo e WakeLock).
+     - Protocolo WebSocket (`/ws-alertas` na porta 3001), mensagens JSON de handshake, autenticação, ping/pong e fila circular de replay (últimos 50 alertas).
+     - Regras de roteamento: entrega garantida a supervisores/administradores, operadores de reabastecimento e alertas de cobrança/lembrete.
+     - Documentação das classes Java nativas (`ConferCheckForegroundService.java`, `BootReceiver.java`, `ConferCheckNativeBridgePlugin.java`, `MainActivity.java`).
+     - Guia prático de extensão para emissão de alertas em novas ondas e seção de troubleshooting.
+  2. **Indexação nas Diretrizes do Projeto:**
+     - [`GEMINI.md`](./GEMINI.md): Adicionada a seção **`🔔 9. Regra Mandatória: Mecanismo de Alertas em Tempo Real & Notificações Android`**.
+     - [`AGENTS.md`](./AGENTS.md): Adicionado o item **`9. MECANISMO DE ALERTAS EM TEMPO REAL & NOTIFICAÇÕES ANDROID (INTRANET ON-PREMISE)`** no resumo das regras críticas.
+  3. **Artefato de Apresentação:**
+     - Criado [`mecanismo-notificacoes-alertas-doc.md`](C:\Users\inovace\.gemini\antigravity\brain\e3731592-c081-473f-ac99-9b1d29b99104\mecanismo-notificacoes-alertas-doc.md) para consulta direta e executiva.
+- **Validações de Build:**
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+
+---
+
+## Atualização: Foreground Service Nativo Android - Alertas em Segundo Plano e com App Fechado
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"caso app estiver fechado ele não vai lançar o alerta?"*
+  - Alinhamento aprovado: Implementação de Foreground Service Nativo no Android (Java com `OkHttp` WebSocket) imune ao Doze Mode e ao encerramento da WebView pelo sistema operacional.
+- **Implementações Técnicas Nativas:**
+  1. **Foreground Service Nativo com OkHttp ([`ConferCheckForegroundService.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/services/ConferCheckForegroundService.java)):**
+     - Roda como serviço de sistema operacional persistente, vinculado à notificação fixa discreta na cortina: *"ConferCheck Operação — Monitorando alertas e solicitações do armazém"* (Canal `confercheck_service_channel` em `IMPORTANCE_LOW`).
+     - Adquire `WakeLock` parcial para manter a interface de rede Wi-Fi e recepção de pacotes ativa mesmo com a tela do tablet/coletor apagada.
+     - Cliente WebSocket nativo via `OkHttp` conectando diretamente em `ws://<servidor>/ws-alertas` com ping a cada 20s e reconexão automática com exponential backoff (1s a 10s).
+     - Ao receber evento de alerta via WebSocket: constrói notificação nativa de alta prioridade (`confercheck_alertas`) com som padrão do Android e vibração (`[0, 300, 200, 300]`).
+     - `PendingIntent` configurado para abrir diretamente a [`MainActivity`](./frontend/android/app/src/main/java/com/sankhya/confercheck/MainActivity.java) na rota da tarefa (ex: `/reabastecimento`), navegando automaticamente sem necessidade de cliques intermediários pelo operador.
+  2. **Auto-inicialização no Boot do Aparelho ([`BootReceiver.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/receivers/BootReceiver.java)):**
+     - Ouve `android.intent.action.BOOT_COMPLETED` e `QUICKBOOT_POWERON`.
+     - Caso o tablet/coletor seja reiniciado no início do turno, o serviço sobe automaticamente em segundo plano sem exigir que o operador abra o aplicativo manualmente para começar a monitorar os alertas.
+  3. **Ponte Nativa Capacitor ([`ConferCheckNativeBridgePlugin.java`](./frontend/android/app/src/main/java/com/sankhya/confercheck/plugins/ConferCheckNativeBridgePlugin.java)):**
+     - Registrado na `MainActivity`: permite ao frontend JavaScript sincronizar em tempo real as credenciais do operador (`codUsu`, `nomeUsu`, `perfis`) e a URL do servidor no `SharedPreferences` nativo (`ConferCheckNativePrefs`), disparando o Foreground Service no primeiro login.
+  4. **Ajustes de Manifesto e Permissões Runtime ([`AndroidManifest.xml`](./frontend/android/app/src/main/AndroidManifest.xml)):**
+     - Declaradas as permissões `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS` (Android 13+), `RECEIVE_BOOT_COMPLETED` e `WAKE_LOCK`.
+     - Solicitação de permissão de notificação em tempo de execução implementada na `MainActivity.java`.
+- **Compilação e Deploy do APK:**
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Capacitor: `npx cap sync android` sincronizado com sucesso (**exit code 0**).
+  - Android APK: `gradlew assembleDebug` compilado com sucesso (**BUILD SUCCESSFUL in 44s**).
+  - Arquivo final: [`frontend/android/app/build/outputs/apk/debug/app-debug.apk`](file:///c:/Users/inovace/Documents/Sankhya/frontend/android/app/build/outputs/apk/debug/app-debug.apk) (8.16 MB).
+  - Dispositivo detectado no ADB: `R9XR502PNAF` (aguardando autorização de tela).
+
+---
+
+## Atualização: Ajuste de Alertas de Reabastecimento - Lembrete/Cobrança e Entrega para Supervisores
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"acabei de solicitar esse reabastecimento e não apareceu a notificação para o usuário supervisor que tem o modulo de abastecimento ativo."*
+- **Diagnóstico e Correções Técnicas:**
+  1. **Disparo de Alerta em Solicitações Recorrentes (Lembrete/Cobrança):**
+     - Na imagem enviada pelo operador, a carga `#41205` já continha tarefas ativas (`A carga já possui tarefas ativas em andamento na empilhadeira para os itens pendentes.`), fazendo com que `novasTarefas.length === 0` e o backend não emitisse o alerta da primeira implementação.
+     - Em [`SolicitarReabastecimentoSeparacaoUseCase.ts`](./backend/src/application/use-cases/separacao/SolicitarReabastecimentoSeparacaoUseCase.ts), implementado o bloco `else` que detecta tarefas pendentes preexistentes e emite o alerta `⏰ Cobrança de Reabastecimento (Carga X)` informando que o operador está cobrando a conclusão das tarefas em andamento.
+  2. **Entrega Garantida para Supervisores e Administradores:**
+     - Em [`WebSocketService.ts`](./backend/src/infrastructure/websocket/WebSocketService.ts), o método `deveReceberAlerta` agora garante entrega automática a usuários com perfis `admin`, `supervisor` e `gerenciar_acessos`, além de match flexível em qualquer permissão que contenha `reabastecimento` (`reabastecimento_confirmar`, etc.).
+     - Em [`NotificacaoContext.tsx`](./frontend/src/application/contexts/NotificacaoContext.tsx), adicionado mapeamento automático dos perfis `admin` e `supervisor` para administradores padrão (`SUP`, `ANTONY`, `ANTONY.B`) e gestores com `gerenciar_acessos: true`.
+  3. **Validação do Servidor WebSocket em Execução:**
+     - O servidor Node.js backend foi reiniciado e validado diretamente via script de teste conectando em `ws://localhost:3001/ws-alertas` com autenticação e emissão confirmadas.
+- **Compilação e Deploy do APK:**
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Capacitor: `npx cap sync android` sincronizado com sucesso (**exit code 0**).
+  - Android APK: `gradlew assembleDebug` compilado com sucesso (**BUILD SUCCESSFUL in 33s**).
+  - Arquivo final: [`frontend/android/app/build/outputs/apk/debug/app-debug.apk`](file:///c:/Users/inovace/Documents/Sankhya/frontend/android/app/build/outputs/apk/debug/app-debug.apk).
+
+---
+
+## Atualização: Mecanismo de Alertas em Tempo Real para Android em Rede Fechada (Intranet On-Premise) - Onda 1
+
+- **Demanda do Usuário & Alinhamento via `/grill-me`:**
+  - *"como podemos criar um mecanismo de notificações push para o alertar no android?"*
+  - *"Rede Interna Fechada / Restrita (Intranet): Os coletores/tablets funcionam apenas no Wi-Fi interno sem internet, necessitando de solução 100% local"*
+  - *"Vamos implementar o serviço, e vamos usar para alertar as atividades dentro da plataforma gradualmente, podemos iniciar com a opção 1 e irmos evoluindo em ondas em todos os modulos."*
+- **Implementações Técnicas e Arquiteturais (Onda 1 - Reabastecimento de Pulmão):**
+  1. **Servidor WebSocket Leve no Backend BFF (`/ws-alertas`):**
+     - Criado [`WebSocketService.ts`](./backend/src/infrastructure/websocket/WebSocketService.ts) montado diretamente sobre o servidor HTTP nativo em [`main.ts`](./backend/src/main.ts) compartilhando a mesma porta (`appConfig.port`), dispensando portas adicionais ou ajustes complexos de firewall na intranet do armazém.
+     - Suporte a autenticação de clientes conectados (`codusu`, `nome`, `perfis`), ping/pong (heartbeat) a cada 25s e fila circular em memória com os últimos 50 eventos para replay automático quando dispositivos reconectam após passar por zonas de sombra de Wi-Fi.
+     - Disparo inteligente misto: broadcast para grupos/perfis (`reabastecimento`, `empilhadeira`, `separador`) ou direcionado para um operador específico (`codusu`).
+  2. **Gatilhos de Reabastecimento Integrados:**
+     - [`SolicitarReabastecimentoSeparacaoUseCase.ts`](./backend/src/application/use-cases/separacao/SolicitarReabastecimentoSeparacaoUseCase.ts): Emite alerta sonoro e visual imediato `🚜 Nova Solicitação de Pulmão (Carga X)` para todas as empilhadeiras logadas informando a necessidade de reposição no picking.
+     - [`ConcluirTarefaReabastecimentoUseCase.ts`](./backend/src/application/use-cases/reabastecimento/ConcluirTarefaReabastecimentoUseCase.ts): Emite alerta `⚡ Carga X 100% Reabastecida!` ou `📦 Picking Reabastecido` para os separadores assim que a empilhadeira confirma o abastecimento físico no picking, liberando o fluxo de separação.
+  3. **Cliente Frontend Resiliente & Notificações Locais Android:**
+     - Criado [`NotificacaoService.ts`](./frontend/src/application/services/NotificacaoService.ts) com reconexão exponencial automática (1s a 10s) e inicialização do canal de alta importância `confercheck_alertas` via `@capacitor/local-notifications`.
+     - Quando o app está minimizado ou em segundo plano: o Android dispara a notificação nativa na barra de status com som e vibração padrão do sistema.
+     - Quando o app está aberto na tela: aciona bipe sonoro sintetizado via Web Audio API e vibração háptica.
+  4. **Componente Visual de Banner Flutuante In-App:**
+     - Criado [`BannerNotificacao.tsx`](./frontend/src/presentation/components/BannerNotificacao/BannerNotificacao.tsx) e [`BannerNotificacao.css`](./frontend/src/presentation/components/BannerNotificacao/BannerNotificacao.css) integrado globalmente em [`AppRoutes.tsx`](./frontend/src/presentation/routes/AppRoutes.tsx).
+     - Exibe uma faixa moderna no topo da tela com ícone temático (`🚜`), título, mensagem, tempo, botão `[ Ver ]` (que navega direto para `/reabastecimento` ou `/separacao`) e botão de dispensar `✕`. Auto-dispensa após 7 segundos caso não haja interação.
+  5. **Indicador Visual Discreto de Conectividade:**
+     - Componente `IndicadorConexaoAlertas` integrado ao cabeçalho global [`AppHeader.tsx`](./frontend/src/presentation/components/AppLayout/AppHeader.tsx) exibindo pílula discreta com ponto verde pulsante (`🟢 Alertas OK`) ou amarelo animado (`🟡 Reconectando...`) para que os operadores saibam a situação do canal de rádio Wi-Fi.
+- **Validações & Compilação:**
+  - Frontend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Backend: `npm run build` compilado com sucesso (**exit code 0**).
+  - Capacitor: `npx cap sync android` detectou e vinculou `@capacitor/local-notifications@6.1.3` (**exit code 0**).
+  - Android APK: `gradlew assembleDebug` compilado com sucesso (**BUILD SUCCESSFUL in 1m 14s**).
+  - Arquivo gerado: [`frontend/android/app/build/outputs/apk/debug/app-debug.apk`](file:///c:/Users/inovace/Documents/Sankhya/frontend/android/app/build/outputs/apk/debug/app-debug.apk).
+
+---
+
 ## Atualização: Fila de Cadastros em Lote (Carrinho) e Botões Compactos Anti-Transbordamento
 
 - **Demanda do Usuário & Alinhamento via `/grill-me`:**

@@ -1,6 +1,7 @@
 import { IGatewayPort } from '../../../domain/ports/IGatewayPort.js';
 import { IConferenciaEntradaRepository } from '../../../domain/ports/IConferenciaEntradaRepository.js';
 import { IConfiguracaoSistemaRepository } from '../../../domain/ports/IConfiguracaoSistemaRepository.js';
+import { getLiveOperationsService } from '../../../infrastructure/websocket/LiveOperationsService.js';
 import {
   SessaoConferenciaEntrada,
   StatusConferenciaEntrada,
@@ -435,6 +436,15 @@ WHERE ITE.NUNOTA IN (${nunotasStr})
     sessao.itensRecontagemJson = undefined;
 
     await this.conferenciaRepo.salvarSessao(sessao);
+
+    // Notificar conclusão da operação em tempo real para os gestores
+    if (statusFinal === 'Conferido' || statusFinal === 'Divergente') {
+      try {
+        getLiveOperationsService().concluirOperacao(`ENT-${sessao.id}`, 'CONCLUIDA');
+      } catch (err: any) {
+        console.warn('[Entrada] Aviso ao concluir live op:', err.message);
+      }
+    }
 
     return {
       sessao,

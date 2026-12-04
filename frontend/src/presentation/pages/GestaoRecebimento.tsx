@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../application/contexts/AuthContext';
 import { RecebimentoApiService } from '../../infrastructure/api/RecebimentoApiService';
 import { ConfiguracaoSistemaApiService } from '../../infrastructure/api/ConfiguracaoSistemaApiService';
@@ -40,7 +40,14 @@ const configSistemaService = new ConfiguracaoSistemaApiService();
 export function GestaoRecebimentoPage() {
   const { user, temPermissao } = useAuth();
   const navigate = useNavigate();
-  const [abaAtiva, setAbaAtiva] = useState<'conferencias' | 'divergencias' | 'aprovacao_sankhya' | 'ocorrencias'>('conferencias');
+  const [searchParams] = useSearchParams();
+  const [abaAtiva, setAbaAtiva] = useState<'conferencias' | 'divergencias' | 'aprovacao_sankhya' | 'ocorrencias'>(() => {
+    const abaParam = searchParams.get('aba');
+    if (abaParam === 'conferencias' || abaParam === 'divergencias' || abaParam === 'aprovacao_sankhya' || abaParam === 'ocorrencias') {
+      return abaParam;
+    }
+    return 'conferencias';
+  });
 
   // Parâmetros operacionais de níveis (N1 / N2)
   const [paramN1Ativo, setParamN1Ativo] = useState<boolean>(true);
@@ -58,7 +65,18 @@ export function GestaoRecebimentoPage() {
 
   // Filtros do Painel de Conferências
   const [filtroStatus, setFiltroStatus] = useState<FiltroStatusConferencia>('todas');
-  const [buscaTexto, setBuscaTexto] = useState('');
+  const [buscaTexto, setBuscaTexto] = useState(() => searchParams.get('busca') || '');
+
+  useEffect(() => {
+    const buscaParam = searchParams.get('busca');
+    const abaParam = searchParams.get('aba');
+    if (buscaParam !== null) {
+      setBuscaTexto(buscaParam);
+    }
+    if (abaParam === 'conferencias' || abaParam === 'divergencias' || abaParam === 'aprovacao_sankhya' || abaParam === 'ocorrencias') {
+      setAbaAtiva(abaParam);
+    }
+  }, [searchParams]);
 
   // Estados para Gerenciamento de Lotes e Importação Excel com persistência em sessionStorage
   const [lotesCustomizadosPorConferencia, setLotesCustomizadosPorConferencia] = useState<

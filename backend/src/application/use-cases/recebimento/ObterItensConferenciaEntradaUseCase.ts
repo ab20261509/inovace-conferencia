@@ -1,6 +1,7 @@
 import { IGatewayPort } from '../../../domain/ports/IGatewayPort.js';
 import { IConferenciaEntradaRepository } from '../../../domain/ports/IConferenciaEntradaRepository.js';
 import { IConfiguracaoTelasRepository } from '../../../domain/ports/IConfiguracaoTelasRepository.js';
+import { getLiveOperationsService } from '../../../infrastructure/websocket/LiveOperationsService.js';
 import {
   ItemNotaEntrada,
   CodigoAlternativoEntrada,
@@ -766,6 +767,40 @@ ORDER BY 1, 2
       bipagensEnriquecidas = bipagensEnriquecidas.filter((b) =>
         setChavesRecontagem.has(`${b.nunota}|${b.sequencia}|${b.codprod}`)
       );
+    }
+
+    // Sincronizar operação ativa de Conferência de Entrada em tempo real para os gestores
+    if (
+      sessao &&
+      sessao.status !== 'Conferido' &&
+      sessao.status !== 'Enviado ao Sankhya' &&
+      itensRetornados.length > 0 &&
+      input.origem !== 'gestao'
+    ) {
+      try {
+        const liveOps = getLiveOperationsService();
+        const doc = sessao.numnota ? `Entrada: NF #${sessao.numnota}` : `Entrada: Nota(s) ${sessao.nunotas.join(', ')}`;
+        const nivelAtual = sessao.nivelAtual || 1;
+        const totalUnidades = Number(itensRetornados.reduce((acc, i) => acc + Number(i.qtdneg || 0), 0).toFixed(2)) || 1;
+        const unidadesBipadas = Number(
+          bipagensEnriquecidas
+            .filter((b) => !b.anulado && b.nivel === nivelAtual)
+            .reduce((acc, b) => acc + Number(b.qtdConferida || 0), 0)
+            .toFixed(2),
+        );
+
+        liveOps.iniciarOperacao({
+          id: `ENT-${sessao.id}`,
+          modulo: 'CONFERENCIA',
+          documento: doc,
+          operador: sessao.conferente || input.usuario || 'Operador',
+          totalItens: totalUnidades,
+          itensBipados: unidadesBipadas,
+          iniciadoEm: sessao.criadoEm,
+        });
+      } catch (err: any) {
+        console.warn('[Entrada] Aviso ao sincronizar live op:', err.message);
+      }
     }
 
     return {

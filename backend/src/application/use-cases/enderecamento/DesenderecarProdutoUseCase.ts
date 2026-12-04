@@ -53,6 +53,34 @@ export class DesenderecarProdutoUseCase {
     const tipoEnd: TipoEnderecoWMS = ehPicking ? 'PICKING' : 'PULMAO';
 
     const ctrl = controle && controle.trim() ? controle.trim().toUpperCase() : ' ';
+    const ctrlSql = ctrl.replace(/'/g, "''");
+
+    // 2.5 Proteção de integridade: impedir retirada se ainda houver saldo em AD_ESTOQUE ou AD_SEPARADO
+    const sqlSaldoEnd = `
+SELECT NVL(AD_ESTOQUE, 0), NVL(AD_SEPARADO, 0)
+FROM TGWEXP
+WHERE CODEND = ${codend}
+  AND CODPROD = ${codprod}
+  AND NVL(TRIM(CONTROLE), ' ') = '${ctrl === ' ' ? ' ' : ctrlSql}'
+  AND ATIVO = 'S'
+  AND ROWNUM = 1
+    `.trim();
+    const respSaldoEnd = await this.gateway.serviceCall<any>(
+      'DbExplorerSP.executeQuery',
+      { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sqlSaldoEnd } },
+      randomUUID(),
+    );
+    const rowSaldoEnd = respSaldoEnd?.responseBody?.rows?.[0];
+    if (rowSaldoEnd) {
+      const estEnd = Number(rowSaldoEnd[0] || 0);
+      const sepEnd = Number(rowSaldoEnd[1] || 0);
+      if (estEnd > 0 || sepEnd > 0) {
+        throw new Error(
+          `Não é possível retirar o produto do endereço '${endereco}' pois há saldo alocado (Estoque: ${estEnd}, Separado: ${sepEnd}). Zere ou mova o saldo antes de desendereçar.`,
+        );
+      }
+    }
+
     const hoje = new Date();
     const dd = String(hoje.getDate()).padStart(2, '0');
     const mm = String(hoje.getMonth() + 1).padStart(2, '0');

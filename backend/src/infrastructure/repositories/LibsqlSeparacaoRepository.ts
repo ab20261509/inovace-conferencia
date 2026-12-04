@@ -196,6 +196,15 @@ export class LibsqlSeparacaoRepository implements ISeparacaoRepository {
     return res.rows.map((row) => this.mapSeparacao(row));
   }
 
+  async listarFinalizadas(limiteDias: number = 7): Promise<Separacao[]> {
+    const dataLimite = new Date(Date.now() - limiteDias * 24 * 60 * 60 * 1000).toISOString();
+    const res = await this.client.execute({
+      sql: `SELECT * FROM separacoes WHERE status = 'FINALIZADA' AND (finalizado_em >= ? OR atualizado_em >= ? OR criado_em >= ?) ORDER BY COALESCE(finalizado_em, atualizado_em, criado_em) DESC;`,
+      args: [dataLimite, dataLimite, dataLimite],
+    });
+    return res.rows.map((row) => this.mapSeparacao(row));
+  }
+
   async listarItens(separacaoId: string): Promise<SeparacaoItem[]> {
     const res = await this.client.execute({
       sql: `SELECT * FROM separacoes_itens WHERE separacao_id = ? ORDER BY nunota ASC, sequencia ASC;`,

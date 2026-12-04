@@ -109,19 +109,47 @@ WHERE ATIVO = 'S'
     }
 
     const ctrl = controle && controle.trim() ? controle.trim().toUpperCase() : ' ';
+    const ctrlSql = ctrl.replace(/'/g, "''");
+
+    // 3.5 Ler saldos atuais da origem (AD_ESTOQUE / AD_SEPARADO) para transportar ao destino
+    let estoqueOrigem = 0;
+    let separadoOrigem = 0;
+    try {
+      const sqlSaldoOrigem = `
+SELECT NVL(AD_ESTOQUE, 0), NVL(AD_SEPARADO, 0)
+FROM TGWEXP
+WHERE CODEND = ${codendOrigem}
+  AND CODPROD = ${codprod}
+  AND NVL(TRIM(CONTROLE), ' ') = '${ctrl === ' ' ? ' ' : ctrlSql}'
+  AND ROWNUM = 1
+      `.trim();
+      const respSaldoOrigem = await this.gateway.serviceCall<any>(
+        'DbExplorerSP.executeQuery',
+        { serviceName: 'DbExplorerSP.executeQuery', requestBody: { sql: sqlSaldoOrigem } },
+        randomUUID(),
+      );
+      const rowSaldoOrigem = respSaldoOrigem?.responseBody?.rows?.[0];
+      if (rowSaldoOrigem) {
+        estoqueOrigem = Number(rowSaldoOrigem[0] || 0);
+        separadoOrigem = Number(rowSaldoOrigem[1] || 0);
+      }
+    } catch {
+      // Se não localizar, segue com 0
+    }
+
     const hoje = new Date();
     const dd = String(hoje.getDate()).padStart(2, '0');
     const mm = String(hoje.getMonth() + 1).padStart(2, '0');
     const yyyy = hoje.getFullYear();
     const dtFormatadaSankhya = `${dd}/${mm}/${yyyy}`;
 
-    // 4. Inativar Origem no Sankhya (TGWEXP)
+    // 4. Inativar Origem no Sankhya (TGWEXP) e zerar saldos transferidos
     const datasetInactOrigem = {
       serviceName: 'DatasetSP.save',
       requestBody: {
         entityName: 'ProdutoEndereco',
         standAlone: false,
-        fields: ['CODEND', 'CODPROD', 'CONTROLE', 'ATIVO', 'DTFIM'],
+        fields: ['CODEND', 'CODPROD', 'CONTROLE', 'ATIVO', 'DTFIM', 'AD_ESTOQUE', 'AD_SEPARADO'],
         records: [
           {
             pk: {
@@ -135,6 +163,8 @@ WHERE ATIVO = 'S'
               '2': ctrl,
               '3': 'N',
               '4': dtFormatadaSankhya,
+              '5': '0',
+              '6': '0',
             },
           },
         ],
@@ -189,13 +219,13 @@ WHERE EXP.CODPROD = ${codprod}
       }
     }
 
-    // 6. Ativar Destino no Sankhya (TGWEXP)
+    // 6. Ativar Destino no Sankhya (TGWEXP) transportando os saldos da origem
     const datasetSaveDestino = {
       serviceName: 'DatasetSP.save',
       requestBody: {
         entityName: 'ProdutoEndereco',
         standAlone: false,
-        fields: ['CODEND', 'CODPROD', 'CONTROLE', 'CODVOL', 'ATIVO', 'DTINICIO', 'DTFIM'],
+        fields: ['CODEND', 'CODPROD', 'CONTROLE', 'CODVOL', 'ATIVO', 'DTINICIO', 'DTFIM', 'AD_ESTOQUE', 'AD_SEPARADO'],
         records: [
           {
             pk: {
@@ -211,6 +241,8 @@ WHERE EXP.CODPROD = ${codprod}
               '4': 'S',
               '5': dtFormatadaSankhya,
               '6': '',
+              '7': String(estoqueOrigem),
+              '8': String(separadoOrigem),
             },
           },
         ],

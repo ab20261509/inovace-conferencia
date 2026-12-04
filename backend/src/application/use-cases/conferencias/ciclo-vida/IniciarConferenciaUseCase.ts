@@ -1,6 +1,7 @@
 import { IGatewayPort } from '../../../../domain/ports/IGatewayPort.js';
 import { ISeparacaoRepository } from '../../../../domain/ports/ISeparacaoRepository.js';
 import { CONFERENCIA_CLIENT_EVENTS } from '../shared/clientEvents.js';
+import { getLiveOperationsService } from '../../../../infrastructure/websocket/LiveOperationsService.js';
 
 export interface IniciarConferenciaInput {
   nuNota: number;
@@ -18,7 +19,8 @@ export interface IniciarConferenciaOutput {
   tipoContagem: string;
   vendedor: string;
   parceiro: string;
-  statusSeparacao?: 'SEPARADO' | 'EM_ANDAMENTO' | 'PENDENTE' | null;
+  statusSeparacao?: 'SEPARADO' | 'PARCIAL' | 'AGUARDANDO_REABASTECIMENTO' | 'EM_ANDAMENTO' | 'PENDENTE' | null;
+  obsPedido?: string | null;
   configuracoes: {
     mostrarProdPed: string;
     autoFeedback: string;
@@ -93,11 +95,12 @@ export class IniciarConferenciaUseCase {
       }
     }
 
-    // 3. Consultar status de separação da ordem de carga do pedido
-    let statusSeparacao: 'SEPARADO' | 'EM_ANDAMENTO' | 'PENDENTE' | null = null;
+    // 3. Consultar status de separação e observação da ordem de carga / pedido
+    let statusSeparacao: 'SEPARADO' | 'PARCIAL' | 'AGUARDANDO_REABASTECIMENTO' | 'EM_ANDAMENTO' | 'PENDENTE' | null = null;
+    let obsPedido: string | null = null;
     try {
       const sqlSep = `
-        SELECT ORD.AD_STATUSSEP, CAB.ORDEMCARGA
+        SELECT ORD.AD_STATUSSEP, CAB.ORDEMCARGA, CAB.OBSERVACAO
         FROM TGFCAB CAB
         LEFT JOIN TGFORD ORD ON ORD.ORDEMCARGA = CAB.ORDEMCARGA AND ORD.CODEMP = CAB.CODEMP
         WHERE CAB.NUNOTA = ${Number(input.nuNota)}
@@ -110,22 +113,62 @@ export class IniciarConferenciaUseCase {
       const rowSep = resSep?.responseBody?.rows?.[0];
       const erpStatusSep = rowSep?.[0] ? String(rowSep[0]).trim().toUpperCase() : null;
       const oc = rowSep?.[1] ? Number(rowSep[1]) : null;
+      obsPedido = rowSep?.[2] ? String(rowSep[2]).trim() : null;
 
       let localStatus: string | null = null;
       if (oc && this.separacaoRepo) {
         const localSep = await this.separacaoRepo.buscarPorOrdemCarga(oc);
-        if (localSep) localStatus = localSep.status;
+        if (localSep) {
+          localStatus = localSep.status;
+          const itens = await this.separacaoRepo.listarItens(localSep.id);
+          const itensPedido = itens.filter(
+            (i) => Number(i.nunota) === Number(input.nuNota) && i.statusItem !== 'REMOVIDO_ERP',
+          );
+          if (itensPedido.length > 0) {
+            const itensAtivos = itensPedido.filter((i) => i.statusItem !== 'CORTADO_DEFINITIVO');
+            const todosSeparados =
+              itensAtivos.length > 0 &&
+              itensAtivos.every((i) => i.statusItem === 'SEPARADO' || Number(i.qtdSeparada || 0) >= Number(i.qtdEsperada || 0));
+            const algumAguardandoReab =
+              itensAtivos.some((i) => String(i.statusItem) === 'AGUARDANDO_REABASTECIMENTO') ||
+              (localStatus === 'AGUARDANDO_REABASTECIMENTO' && !todosSeparados);
+            const algumSeparado = itensAtivos.some((i) => Number(i.qtdSeparada || 0) > 0);
+
+            if (todosSeparados) statusSeparacao = 'SEPARADO';
+            else if (algumAguardandoReab) statusSeparacao = 'AGUARDANDO_REABASTECIMENTO';
+            else if (algumSeparado) statusSeparacao = 'PARCIAL';
+          }
+        }
       }
 
-      if (erpStatusSep === 'F' || localStatus === 'FINALIZADA') {
-        statusSeparacao = 'SEPARADO';
-      } else if (erpStatusSep === 'E' || localStatus === 'EM_ANDAMENTO') {
-        statusSeparacao = 'EM_ANDAMENTO';
-      } else if (oc != null && oc > 0) {
-        statusSeparacao = 'PENDENTE';
+      if (!statusSeparacao) {
+        if (erpStatusSep === 'F' || localStatus === 'FINALIZADA') {
+          statusSeparacao = 'SEPARADO';
+        } else if (localStatus === 'AGUARDANDO_REABASTECIMENTO') {
+          statusSeparacao = 'AGUARDANDO_REABASTECIMENTO';
+        } else if (erpStatusSep === 'E' || localStatus === 'EM_ANDAMENTO') {
+          statusSeparacao = 'EM_ANDAMENTO';
+        } else if (oc != null && oc > 0) {
+          statusSeparacao = 'PENDENTE';
+        }
       }
     } catch (err: any) {
       console.warn('[IniciarConferencia] Aviso ao consultar status de separação:', err.message);
+    }
+
+    // Notificar início de conferência de saída em tempo real aos gestores
+    try {
+      getLiveOperationsService().iniciarOperacao({
+        id: `SAI-${body.numConf}`,
+        modulo: 'SAIDA',
+        documento: `Saída: Conf #${body.numConf} (Nota #${body.numNota || input.nuNota})`,
+        operador: input.nomeUsu || 'Operador',
+        codusu: input.codUsu,
+        totalItens: 1,
+        itensBipados: 0,
+      });
+    } catch (err: any) {
+      console.warn('[Saída] Aviso ao registrar live op:', err.message);
     }
 
     return {
@@ -137,6 +180,7 @@ export class IniciarConferenciaUseCase {
       vendedor: body.vendedor?.$ || '',
       parceiro: body.parceiro?.$ || '',
       statusSeparacao,
+      obsPedido,
       configuracoes: {
         mostrarProdPed: body.mostrarProdPed,
         autoFeedback: body.autoFeedback,

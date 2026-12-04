@@ -44,6 +44,7 @@ export interface ModalAssistenteDivergenciasProps {
   onExecutarSobraApi?: (dados: any) => Promise<void>;
   onExecutarDesmembramentoApi?: (conferenciaId: string, dados: any) => Promise<void>;
   onExecutarN3Api?: (conferenciaId: string, itens: any[], nunota?: number) => Promise<void>;
+  onExecutarDecisaoIncidenteApi?: (ocorrenciaId: string, acao: 'APROVAR' | 'REJEITAR') => Promise<void>;
 }
 
 export const ModalAssistenteDivergencias: React.FC<ModalAssistenteDivergenciasProps> = ({
@@ -66,6 +67,7 @@ export const ModalAssistenteDivergencias: React.FC<ModalAssistenteDivergenciasPr
   onExecutarSobraApi,
   onExecutarDesmembramentoApi,
   onExecutarN3Api,
+  onExecutarDecisaoIncidenteApi,
 }) => {
   const [indexAtual, setIndexAtual] = useState<number>(0);
   const [itensPulados, setItensPulados] = useState<Set<string>>(new Set());
@@ -77,6 +79,7 @@ export const ModalAssistenteDivergencias: React.FC<ModalAssistenteDivergenciasPr
   const [sobrasAgendadas, setSobrasAgendadas] = useState<Record<string, any>>({});
   const [desmembramentosAgendados, setDesmembramentosAgendados] = useState<Record<string, any>>({});
   const [itensRecontarN3, setItensRecontarN3] = useState<Set<string>>(new Set());
+  const [incidentesAgendados, setIncidentesAgendados] = useState<Record<string, 'APROVAR' | 'REJEITAR'>>({});
 
   // Submodais de configuração de sobra e desmembramento internos ao assistente
   const [modalSobraConfig, setModalSobraConfig] = useState<{ item: ItemDivergenciaResumo; grupo: ConferenciaDivergenciaGrupo } | null>(null);
@@ -341,6 +344,7 @@ export const ModalAssistenteDivergencias: React.FC<ModalAssistenteDivergenciasPr
     try {
       const listaSobras = Object.values(sobrasAgendadas);
       const listaDesmembramentos = Object.values(desmembramentosAgendados);
+      const listaIncidentes = Object.entries(incidentesAgendados);
       const listaItensN3 = itensParaResolver.filter((it) =>
         itensRecontarN3.has(`${it.nunota}-${it.codprod}-${it.sequencia}`)
       );
@@ -349,8 +353,22 @@ export const ModalAssistenteDivergencias: React.FC<ModalAssistenteDivergenciasPr
       const totalEtapas =
         listaSobras.length +
         listaDesmembramentos.length +
+        listaIncidentes.length +
         1;
       let etapaAtual = 1;
+
+      // 0. Executar Aprovações/Rejeições de Incidentes Reportados pelo Coletor
+      for (const [ocId, acao] of listaIncidentes) {
+        setProgressoLote({
+          etapaAtual,
+          totalEtapas,
+          descricao: `${acao === 'APROVAR' ? 'Aprovando ocorrência' : 'Rejeitando/descartando incidente'}...`,
+        });
+        if (onExecutarDecisaoIncidenteApi) {
+          await onExecutarDecisaoIncidenteApi(ocId, acao);
+        }
+        etapaAtual++;
+      }
 
       // 1. Executar Ocorrências de Sobra agendadas
       for (const sobra of listaSobras) {
@@ -407,7 +425,12 @@ export const ModalAssistenteDivergencias: React.FC<ModalAssistenteDivergenciasPr
         onClose();
       }
     } catch (err: any) {
-      alert(`Erro ao executar ações no Sankhya: ${err.message || 'Falha na comunicação'}`);
+      const msgDetalhada =
+        err?.response?.data?.error ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Falha na comunicação';
+      alert(`Erro ao executar ações no Sankhya: ${msgDetalhada}`);
     } finally {
       setExecutandoLoteFinal(false);
       setProgressoLote(null);
@@ -1465,6 +1488,71 @@ export const ModalAssistenteDivergencias: React.FC<ModalAssistenteDivergenciasPr
                     ) : ''}
                   </div>
                   {renderBadgesOcorrenciasItem(ocsItem)}
+                  {ocsItem.filter((oc: any) => oc.status === 'AGUARDANDO_APROVACAO').map((oc: any) => {
+                    const decisaoOc = incidentesAgendados[oc.id];
+                    return (
+                      <div
+                        key={oc.id}
+                        style={{
+                          marginTop: '10px',
+                          padding: '10px 12px',
+                          borderRadius: '8px',
+                          background: decisaoOc === 'APROVAR' ? '#f0fdf4' : decisaoOc === 'REJEITAR' ? '#fef2f2' : '#fffbeb',
+                          border: `1px solid ${decisaoOc === 'APROVAR' ? '#86efac' : decisaoOc === 'REJEITAR' ? '#fca5a5' : '#fcd34d'}`,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                          <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#92400e' }}>
+                            ⏳ Incidente Reportado pelo Coletor: <span style={{ color: '#0f172a' }}>{oc.tipo}</span> ({oc.quantidade} UN)
+                            {oc.lote && <span style={{ marginLeft: '6px', fontWeight: 500 }}>• Lote: {oc.lote}</span>}
+                            {oc.validade && <span style={{ marginLeft: '6px', fontWeight: 500 }}>• Val: {oc.validade}</span>}
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            <button
+                              type="button"
+                              onClick={() => setIncidentesAgendados((prev) => ({ ...prev, [oc.id]: 'APROVAR' }))}
+                              style={{
+                                padding: '5px 10px',
+                                borderRadius: '6px',
+                                border: decisaoOc === 'APROVAR' ? '2px solid #15803d' : '1px solid #86efac',
+                                background: decisaoOc === 'APROVAR' ? '#16a34a' : '#dcfce7',
+                                color: decisaoOc === 'APROVAR' ? '#ffffff' : '#166534',
+                                fontSize: '0.75rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {decisaoOc === 'APROVAR' ? '✓ Aprovação Agendada' : '✓ Aprovar Ocorrência'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setIncidentesAgendados((prev) => ({ ...prev, [oc.id]: 'REJEITAR' }))}
+                              style={{
+                                padding: '5px 10px',
+                                borderRadius: '6px',
+                                border: decisaoOc === 'REJEITAR' ? '2px solid #b91c1c' : '1px solid #fca5a5',
+                                background: decisaoOc === 'REJEITAR' ? '#dc2626' : '#fee2e2',
+                                color: decisaoOc === 'REJEITAR' ? '#ffffff' : '#991b1b',
+                                fontSize: '0.75rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {decisaoOc === 'REJEITAR' ? '✕ Rejeição Agendada' : '✕ Rejeitar / Descartar'}
+                            </button>
+                          </div>
+                        </div>
+                        {oc.motivo && (
+                          <div style={{ fontSize: '0.75rem', color: '#475569' }}>
+                            <strong>Motivo:</strong> {oc.motivo}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {/* Grid Compacto de Quantidades */}

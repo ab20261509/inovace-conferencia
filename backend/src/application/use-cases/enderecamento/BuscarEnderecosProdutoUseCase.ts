@@ -77,7 +77,9 @@ SELECT
     NVL(TRIM(EXP.CONTROLE), ' ') AS CONTROLE,
     EXP.ATIVO,
     TO_CHAR(EXP.DTINICIO, 'DD/MM/YYYY') AS DTINICIO,
-    TO_CHAR(EXP.DTFIM, 'DD/MM/YYYY') AS DTFIM
+    TO_CHAR(EXP.DTFIM, 'DD/MM/YYYY') AS DTFIM,
+    NVL(EXP.AD_ESTOQUE, 0) AS AD_ESTOQUE,
+    NVL(EXP.AD_SEPARADO, 0) AS AD_SEPARADO
 FROM TGWEXP EXP
 JOIN TGWEND END ON END.CODEND = EXP.CODEND
 WHERE EXP.CODPROD IN (${inCodprods})
@@ -104,6 +106,9 @@ ORDER BY EXP.CODPROD, END.PICKING DESC, EXP.CODEND
       const ativo = String(r[6] || 'S').toUpperCase() === 'S';
       const dtInicio = r[7] ? String(r[7]).trim() : null;
       const dtFim = r[8] ? String(r[8]).trim() : null;
+      const estoqueEndereco = Number(r[9] || 0);
+      const separadoEndereco = Number(r[10] || 0);
+      const disponivelEndereco = Number(Math.max(0, estoqueEndereco - separadoEndereco).toFixed(4));
 
       const item: EnderecoVinculado = {
         codend,
@@ -114,6 +119,9 @@ ORDER BY EXP.CODPROD, END.PICKING DESC, EXP.CODEND
         ativo,
         dtInicio,
         dtFim,
+        estoqueEndereco,
+        separadoEndereco,
+        disponivelEndereco,
       };
 
       if (!mapaEnderecos.has(cp)) {
@@ -122,13 +130,15 @@ ORDER BY EXP.CODPROD, END.PICKING DESC, EXP.CODEND
       mapaEnderecos.get(cp)!.push(item);
     }
 
-    // 3. Buscar saldos de estoque em TGFEST
+    // 3. Buscar saldos de estoque em TGFEST (Físico e Disponível, estoque próprio)
     const sqlSaldo = `
 SELECT 
     EST.CODPROD,
-    NVL(SUM(EST.ESTOQUE - EST.RESERVADO), 0) AS SALDO_DISPONIVEL
+    NVL(SUM(NVL(EST.ESTOQUE, 0)), 0) AS ESTOQUE_FISICO,
+    NVL(SUM(NVL(EST.ESTOQUE, 0) - NVL(EST.RESERVADO, 0)), 0) AS SALDO_DISPONIVEL
 FROM TGFEST EST
 WHERE EST.CODPROD IN (${inCodprods})
+  AND NVL(EST.TIPO, 'P') = 'P'
 GROUP BY EST.CODPROD
     `.trim();
 
@@ -138,9 +148,12 @@ GROUP BY EST.CODPROD
       randomUUID(),
     );
     const rowsSaldo: any[] = respSaldo?.responseBody?.rows || [];
-    const mapaSaldo = new Map<number, number>();
+    const mapaSaldo = new Map<number, { fisico: number; disponivel: number }>();
     for (const s of rowsSaldo) {
-      mapaSaldo.set(Number(s[0]), Number(s[1] || 0));
+      mapaSaldo.set(Number(s[0]), {
+        fisico: Number(s[1] || 0),
+        disponivel: Number(s[2] || 0),
+      });
     }
 
     // Montar resultado consolidado
@@ -156,7 +169,15 @@ GROUP BY EST.CODPROD
       const ends = mapaEnderecos.get(codprod) || [];
       const picking = ends.find((e) => e.tipo === 'PICKING') || null;
       const pulmoes = ends.filter((e) => e.tipo === 'PULMAO');
-      const estoqueTotal = mapaSaldo.get(codprod) || 0;
+      const saldoErp = mapaSaldo.get(codprod) || { fisico: 0, disponivel: 0 };
+      const totalNosEnderecos = Number(
+        ends.reduce((acc, e) => acc + (e.estoqueEndereco || 0), 0).toFixed(4),
+      );
+      const totalSeparadoEnderecos = Number(
+        ends.reduce((acc, e) => acc + (e.separadoEndereco || 0), 0).toFixed(4),
+      );
+      const divergenciaEstoque = Number((totalNosEnderecos - saldoErp.fisico).toFixed(4));
+      const temDivergencia = Math.abs(divergenciaEstoque) > 0.0001;
 
       resultado.push({
         codprod,
@@ -165,7 +186,13 @@ GROUP BY EST.CODPROD
         codbarra,
         codvol,
         tipconrest,
-        estoqueTotal,
+        estoqueTotal: saldoErp.disponivel,
+        estoqueErpFisico: saldoErp.fisico,
+        estoqueErpDisponivel: saldoErp.disponivel,
+        totalNosEnderecos,
+        totalSeparadoEnderecos,
+        divergenciaEstoque,
+        temDivergencia,
         picking,
         pulmoes,
       });

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { Capacitor } from '@capacitor/core';
+import { BarcodeScanner } from '@capacitor-mlkit/barcode-scanning';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { Botao } from '../Botao/Botao';
 import './ModalCameraScanner.css';
@@ -75,6 +77,47 @@ export function ModalCameraScanner({ aberto, onFechar, onScan }: ModalCameraScan
     setErroCamera(null);
     setTemLanterna(false);
     setLanternaAtiva(false);
+
+    if (Capacitor.isNativePlatform()) {
+      let cancelado = false;
+
+      const iniciarScannerNativo = async () => {
+        try {
+          const perm = await BarcodeScanner.requestPermissions();
+          if (perm.camera !== 'granted' && perm.camera !== 'limited') {
+            if (!cancelado) {
+              setErroCamera('Permissão de câmera negada. Habilite nas configurações do aparelho.');
+              setIniciando(false);
+            }
+            return;
+          }
+
+          const { barcodes } = await BarcodeScanner.scan();
+          if (cancelado) return;
+
+          const codigo = barcodes?.[0]?.rawValue?.trim();
+          if (codigo) {
+            await handleSucesso(codigo);
+          } else {
+            onFechar();
+          }
+        } catch (err: any) {
+          if (cancelado) return;
+          const msg = String(err?.message || '').toLowerCase();
+          if (msg.includes('cancel') || msg.includes('canceled')) {
+            onFechar();
+          } else {
+            setErroCamera(err?.message || 'Erro ao abrir scanner nativo.');
+            setIniciando(false);
+          }
+        }
+      };
+
+      iniciarScannerNativo();
+      return () => {
+        cancelado = true;
+      };
+    }
 
     let html5Qrcode: Html5Qrcode | null = null;
 

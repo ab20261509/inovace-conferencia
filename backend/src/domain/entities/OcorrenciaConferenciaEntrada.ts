@@ -11,6 +11,7 @@ export type TipoOcorrenciaEntrada =
   | 'QUANTIDADE_DIVERGENTE';
 
 export type StatusOcorrenciaEntrada =
+  | 'AGUARDANDO_APROVACAO'
   | 'PENDENTE'
   | 'RESOLVIDO'
   | 'INTEGRADO_ERP'

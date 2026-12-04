@@ -1,6 +1,24 @@
 import { httpClient } from './httpClient';
 
-export type TipoAcaoEnderecamento = 'VINCULAR' | 'MOVER' | 'RETIRAR' | 'DEFINIR_PICKING' | 'CADASTRAR';
+export type TipoAcaoEnderecamento =
+  | 'VINCULAR'
+  | 'MOVER'
+  | 'RETIRAR'
+  | 'DEFINIR_PICKING'
+  | 'CADASTRAR'
+  | 'LANCAR_ESTOQUE'
+  | 'AJUSTAR_ESTOQUE'
+  | 'SEPARAR_ESTOQUE'
+  | 'DEVOLVER_SEPARACAO'
+  | 'BAIXAR_SEPARADO';
+
+export type TipoOperacaoEstoqueEndereco =
+  | 'LANCAR_ESTOQUE'
+  | 'AJUSTAR_ESTOQUE'
+  | 'SEPARAR_ESTOQUE'
+  | 'DEVOLVER_SEPARACAO'
+  | 'BAIXAR_SEPARADO';
+
 export type TipoEnderecoWMS = 'PICKING' | 'PULMAO';
 
 export interface CadastrarProdutoEnderecoParams {
@@ -42,6 +60,9 @@ export interface EnderecoVinculado {
   ativo: boolean;
   dtInicio?: string | null;
   dtFim?: string | null;
+  estoqueEndereco?: number;
+  separadoEndereco?: number;
+  disponivelEndereco?: number;
 }
 
 export interface ProdutoEnderecamentoDetalhe {
@@ -52,8 +73,26 @@ export interface ProdutoEnderecamentoDetalhe {
   codvol: string;
   tipconrest?: string | null;
   estoqueTotal: number;
+  estoqueErpFisico?: number;
+  estoqueErpDisponivel?: number;
+  totalNosEnderecos?: number;
+  totalSeparadoEnderecos?: number;
+  divergenciaEstoque?: number;
+  temDivergencia?: boolean;
   picking: EnderecoVinculado | null;
   pulmoes: EnderecoVinculado[];
+}
+
+export interface DivergenciaEstoqueItem {
+  codprod: number;
+  descrprod: string;
+  referencia?: string | null;
+  codvol: string;
+  estoqueErpFisico: number;
+  estoqueErpDisponivel: number;
+  totalNosEnderecos: number;
+  totalSeparadoEnderecos: number;
+  divergenciaEstoque: number;
 }
 
 export interface EnderecoAnaliticoItem {
@@ -187,6 +226,37 @@ export class EnderecamentoApiService {
   }): Promise<RegistroHistoricoEnderecamento[]> {
     const res = await httpClient.get<any>('/api/enderecamento/historico', { params: filtros });
     return res.data.historico || [];
+  }
+
+  async atualizarEndereco(
+    codend: number,
+    dados: { ativo: boolean; picking: boolean }
+  ): Promise<{ sucesso: boolean; mensagem: string; codend: number; ativo: boolean; picking: boolean }> {
+    const res = await httpClient.patch<any>(`/api/enderecamento/endereco/${codend}`, dados);
+    return res.data;
+  }
+
+  async movimentarEstoque(dados: {
+    codend: number;
+    codprod: number;
+    controle?: string;
+    tipoOperacao: TipoOperacaoEstoqueEndereco;
+    quantidade: number;
+    motivo?: string;
+  }): Promise<{
+    sucesso: boolean;
+    mensagem: string;
+    estoqueAtual: number;
+    separadoAtual: number;
+    disponivelAtual: number;
+  }> {
+    const res = await httpClient.post<any>('/api/enderecamento/estoque', dados);
+    return res.data;
+  }
+
+  async listarDivergencias(limite = 100): Promise<DivergenciaEstoqueItem[]> {
+    const res = await httpClient.get<any>('/api/enderecamento/divergencias', { params: { limite } });
+    return res.data.divergencias || [];
   }
 }
 

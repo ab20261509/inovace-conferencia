@@ -333,8 +333,9 @@ export function renderBadgesOcorrenciasItem(ocorrenciasItem: any[]) {
           ? '#c2410c'
           : '#334155';
 
-        const emoji = isSobra ? '➕' : isAvaria ? '💥' : isVencido ? '⛔' : isFalta ? '➖' : '⚠️';
-        const label = isSobra
+        const isAguardandoAprovacao = oc.status === 'AGUARDANDO_APROVACAO';
+        const emoji = isAguardandoAprovacao ? '⏳' : isSobra ? '➕' : isAvaria ? '💥' : isVencido ? '⛔' : isFalta ? '➖' : '⚠️';
+        const labelBase = isSobra
           ? 'Sobra Física'
           : isAvaria
           ? 'Avaria'
@@ -343,6 +344,7 @@ export function renderBadgesOcorrenciasItem(ocorrenciasItem: any[]) {
           : isFalta
           ? 'Falta'
           : oc.tipo;
+        const label = isAguardandoAprovacao ? `Aguardando Aprovação: ${labelBase}` : labelBase;
 
         const infoLocal = oc.codlocalDestino ? ` (Local ${oc.codlocalDestino})` : '';
 

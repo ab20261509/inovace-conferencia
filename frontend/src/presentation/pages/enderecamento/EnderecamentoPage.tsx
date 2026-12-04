@@ -10,6 +10,7 @@ import {
   EnderecoAnaliticoItem,
   RegistroHistoricoEnderecamento,
   TipoEnderecoWMS,
+  TipoOperacaoEstoqueEndereco,
   enderecamentoApiService,
 } from '../../../infrastructure/api/EnderecamentoApiService';
 import './EnderecamentoPage.css';
@@ -173,7 +174,7 @@ export function EnderecamentoPage() {
   const [imagemAmpliada, setImagemAmpliada] = useState<string | null>(null);
 
   // Leitor de Câmera (Android / Smartphones)
-  const [cameraAtiva, setCameraAtiva] = useState<'ENDERECO' | 'PRODUTO' | null>(null);
+  const [cameraAtiva, setCameraAtiva] = useState<'ENDERECO' | 'PRODUTO' | 'LISTA_ENDERECO' | 'LISTA_PRODUTO' | null>(null);
 
   const coletorEndRef = React.useRef<HTMLInputElement>(null);
   const coletorProdRef = React.useRef<HTMLInputElement>(null);
@@ -207,6 +208,35 @@ export function EnderecamentoPage() {
   const [loteInput, setLoteInput] = useState('');
   const [tipoVincularInput, setTipoVincularInput] = useState<TipoEnderecoWMS>('PULMAO');
   const [salvandoVincular, setSalvandoVincular] = useState(false);
+  const [continuarNesteEndereco, setContinuarNesteEndereco] = useState(false);
+
+  const [modalEditarEndereco, setModalEditarEndereco] = useState<{
+    aberto: boolean;
+    codend?: number;
+    endereco?: string;
+    ativo: boolean;
+    picking: boolean;
+  }>({ aberto: false, ativo: true, picking: false });
+  const [salvandoEditarEndereco, setSalvandoEditarEndereco] = useState(false);
+
+  // Modal de Estoque por Endereço (TGWEXP: AD_ESTOQUE / AD_SEPARADO)
+  const [modalEstoque, setModalEstoque] = useState<{
+    aberto: boolean;
+    codprod?: number;
+    descrprod?: string;
+    codvol?: string;
+    codend?: number;
+    endereco?: string;
+    tipo?: TipoEnderecoWMS;
+    controle?: string;
+    estoqueAtual: number;
+    separadoAtual: number;
+  }>({ aberto: false, estoqueAtual: 0, separadoAtual: 0 });
+  const [operacaoEstoque, setOperacaoEstoque] = useState<TipoOperacaoEstoqueEndereco>('LANCAR_ESTOQUE');
+  const [qtdEstoqueInput, setQtdEstoqueInput] = useState('');
+  const [motivoEstoqueInput, setMotivoEstoqueInput] = useState('');
+  const [salvandoEstoque, setSalvandoEstoque] = useState(false);
+  const [carregandoDivergencias, setCarregandoDivergencias] = useState(false);
 
   const [modalRetirar, setModalRetirar] = useState<{
     aberto: boolean;
@@ -367,9 +397,13 @@ export function EnderecamentoPage() {
 
       tocarSom('sucesso');
       setMensagemSucesso(res.mensagem);
-      setModalVincular({ aberto: false });
-      setNovoEndInput('');
-      setLoteInput('');
+      if (continuarNesteEndereco) {
+        setLoteInput('');
+      } else {
+        setModalVincular({ aberto: false });
+        setNovoEndInput('');
+        setLoteInput('');
+      }
       setTimeout(() => setMensagemSucesso(null), 5000);
 
       if (abaAtiva === 'PRODUTO') {
@@ -382,6 +416,149 @@ export function EnderecamentoPage() {
       alert(err.response?.data?.error || err.message || 'Erro ao vincular endereço.');
     } finally {
       setSalvandoVincular(false);
+    }
+  };
+
+  const handleToggleEnderecoCampo = async (
+    item: { codend: number; tipo: string; ativo?: boolean },
+    campo: 'ativo' | 'picking'
+  ) => {
+    const ativoAtual = item.ativo !== false;
+    const pickingAtual = item.tipo === 'PICKING';
+    const novoAtivo = campo === 'ativo' ? !ativoAtual : ativoAtual;
+    const novoPicking = campo === 'picking' ? !pickingAtual : pickingAtual;
+
+    try {
+      await enderecamentoApiService.atualizarEndereco(item.codend, {
+        ativo: novoAtivo,
+        picking: novoPicking,
+      });
+      tocarSom('sucesso');
+      setMensagemSucesso(`Endereço ${item.codend} atualizado.`);
+      setTimeout(() => setMensagemSucesso(null), 4000);
+      carregarEnderecosAnaliticos();
+    } catch (err: any) {
+      tocarSom('erro');
+      alert(err.response?.data?.error || err.message || 'Erro ao atualizar endereço.');
+    }
+  };
+
+  const handleSalvarEditarEndereco = async () => {
+    if (!modalEditarEndereco.codend) return;
+    try {
+      setSalvandoEditarEndereco(true);
+      await enderecamentoApiService.atualizarEndereco(modalEditarEndereco.codend, {
+        ativo: modalEditarEndereco.ativo,
+        picking: modalEditarEndereco.picking,
+      });
+      tocarSom('sucesso');
+      setMensagemSucesso(`Endereço ${modalEditarEndereco.codend} atualizado com sucesso.`);
+      setModalEditarEndereco({ aberto: false, ativo: true, picking: false });
+      setTimeout(() => setMensagemSucesso(null), 4000);
+      carregarEnderecosAnaliticos();
+    } catch (err: any) {
+      tocarSom('erro');
+      alert(err.response?.data?.error || err.message || 'Erro ao atualizar endereço.');
+    } finally {
+      setSalvandoEditarEndereco(false);
+    }
+  };
+
+  const handleAbrirModalEstoque = (
+    p: ProdutoEnderecamentoDetalhe,
+    end: {
+      codend: number;
+      endereco: string;
+      tipo: TipoEnderecoWMS;
+      controle: string;
+      estoqueEndereco?: number;
+      separadoEndereco?: number;
+    },
+  ) => {
+    setModalEstoque({
+      aberto: true,
+      codprod: p.codprod,
+      descrprod: p.descrprod,
+      codvol: p.codvol,
+      codend: end.codend,
+      endereco: end.endereco,
+      tipo: end.tipo,
+      controle: end.controle,
+      estoqueAtual: end.estoqueEndereco || 0,
+      separadoAtual: end.separadoEndereco || 0,
+    });
+    setOperacaoEstoque('LANCAR_ESTOQUE');
+    setQtdEstoqueInput('');
+    setMotivoEstoqueInput('');
+  };
+
+  const handleConfirmarMovimentacaoEstoque = async () => {
+    if (!modalEstoque.codend || !modalEstoque.codprod) return;
+    const qtd = Number(qtdEstoqueInput.replace(',', '.'));
+    if (Number.isNaN(qtd)) {
+      alert('Informe uma quantidade válida.');
+      return;
+    }
+
+    try {
+      setSalvandoEstoque(true);
+      const res = await enderecamentoApiService.movimentarEstoque({
+        codend: modalEstoque.codend,
+        codprod: modalEstoque.codprod,
+        controle: modalEstoque.controle,
+        tipoOperacao: operacaoEstoque,
+        quantidade: qtd,
+        motivo: motivoEstoqueInput.trim() || undefined,
+      });
+
+      tocarSom('sucesso');
+      setMensagemSucesso(res.mensagem);
+      setModalEstoque({ aberto: false, estoqueAtual: 0, separadoAtual: 0 });
+      setQtdEstoqueInput('');
+      setMotivoEstoqueInput('');
+      setTimeout(() => setMensagemSucesso(null), 5000);
+
+      if (enderecoSelecionadoContexto) {
+        const resEnd = await enderecamentoApiService.buscarPorEndereco(String(enderecoSelecionadoContexto.codend));
+        if (resEnd && resEnd.produtos.length > 0) {
+          const codprods = Array.from(new Set(resEnd.produtos.map((x) => x.codprod)));
+          const prods = await enderecamentoApiService.buscarPorCodprods(codprods);
+          setProdutos(prods);
+        }
+      } else if (buscaProduto.trim()) {
+        handlePesquisarProdutos();
+      } else if (produtos.length > 0) {
+        const codprods = produtos.map((x) => x.codprod);
+        const prods = await enderecamentoApiService.buscarPorCodprods(codprods);
+        setProdutos(prods);
+      }
+    } catch (err: any) {
+      tocarSom('erro');
+      alert(err.response?.data?.error || err.message || 'Erro ao movimentar estoque do endereço.');
+    } finally {
+      setSalvandoEstoque(false);
+    }
+  };
+
+  const handleCarregarDivergencias = async () => {
+    try {
+      setCarregandoDivergencias(true);
+      setEnderecoSelecionadoContexto(null);
+      const divs = await enderecamentoApiService.listarDivergencias(50);
+      if (divs.length === 0) {
+        setProdutos([]);
+        setMensagemSucesso('Nenhuma divergência encontrada entre endereços (TGWEXP) e estoque ERP (TGFEST)!');
+        setTimeout(() => setMensagemSucesso(null), 5000);
+        return;
+      }
+      const codprods = divs.map((d) => d.codprod);
+      const prods = await enderecamentoApiService.buscarPorCodprods(codprods);
+      setProdutos(prods);
+    } catch (err: any) {
+      tocarSom('erro');
+      alert(err.response?.data?.error || err.message || 'Erro ao carregar divergências de estoque.');
+    } finally {
+      setCarregandoDivergencias(false);
     }
   };
 
@@ -903,6 +1080,19 @@ export function EnderecamentoPage() {
       } else {
         handleIncluirNaLista(undefined, cod);
       }
+    } else if (modo === 'LISTA_PRODUTO') {
+      setBuscaProduto(cod);
+      handlePesquisarProdutos(cod);
+    } else if (modo === 'LISTA_ENDERECO') {
+      const partes = cod.split('.').map((p) => p.trim());
+      if (partes.length >= 2) {
+        setFiltroDeposito(partes[0] || '');
+        setFiltroRua(partes[1] || '');
+        setFiltroTorre(partes[2] || '');
+        setFiltroNivel(partes[3] || '');
+        setFiltroPosicao(partes[4] || '');
+      }
+      setTimeout(() => carregarEnderecosAnaliticos(), 50);
     }
   };
 
@@ -1133,6 +1323,15 @@ export function EnderecamentoPage() {
                             </button>
                           )}
                           <button
+                            type="button"
+                            className="enderecamento-btn-filtrar-compact"
+                            onClick={() => setCameraAtiva('LISTA_ENDERECO')}
+                            title="Ler QR Code do endereço"
+                            style={{ padding: '0 12px', minWidth: 44 }}
+                          >
+                            📷
+                          </button>
+                          <button
                             type="submit"
                             className="enderecamento-btn-filtrar-compact"
                             disabled={carregandoAnalitico}
@@ -1207,6 +1406,24 @@ export function EnderecamentoPage() {
                         disabled={carregandoProdutos || !buscaProduto.trim()}
                       >
                         {carregandoProdutos ? '...' : 'Buscar'}
+                      </button>
+                      <button
+                        type="button"
+                        className="enderecamento-btn-filtrar-compact"
+                        onClick={() => setCameraAtiva('LISTA_PRODUTO')}
+                        title="Ler código de barras ou QR Code do produto"
+                        style={{ padding: '0 12px', minWidth: 44 }}
+                      >
+                        📷
+                      </button>
+                      <button
+                        type="button"
+                        className="enderecamento-btn-divergencias"
+                        onClick={handleCarregarDivergencias}
+                        disabled={carregandoDivergencias}
+                        title="Listar produtos com divergência entre endereços (TGWEXP) e estoque ERP (TGFEST)"
+                      >
+                        {carregandoDivergencias ? '...' : '⚠️ Divergências'}
                       </button>
                     </form>
                   )}
@@ -1356,6 +1573,42 @@ export function EnderecamentoPage() {
                               ⚡ Cadastrar
                             </button>
                           )}
+                          {podeManipular && (
+                            <>
+                              <button
+                                type="button"
+                                className="enderecamento-btn-acao-mini"
+                                title="Alternar Picking / Pulmão"
+                                onClick={() => handleToggleEnderecoCampo(item, 'picking')}
+                              >
+                                {item.tipo === 'PICKING' ? '📍 Picking' : '📦 Pulmão'}
+                              </button>
+                              <button
+                                type="button"
+                                className="enderecamento-btn-acao-mini"
+                                title="Alternar Ativo / Inativo"
+                                onClick={() => handleToggleEnderecoCampo(item, 'ativo')}
+                              >
+                                {(item as any).ativo === false ? '⛔ Inativo' : '✅ Ativo'}
+                              </button>
+                              <button
+                                type="button"
+                                className="enderecamento-btn-acao-mini"
+                                title="Editar endereço (Ativo / Picking)"
+                                onClick={() =>
+                                  setModalEditarEndereco({
+                                    aberto: true,
+                                    codend: item.codend,
+                                    endereco: item.endereco,
+                                    ativo: (item as any).ativo !== false,
+                                    picking: item.tipo === 'PICKING',
+                                  })
+                                }
+                              >
+                                ✏️
+                              </button>
+                            </>
+                          )}
 
                           <button
                             type="button"
@@ -1429,8 +1682,25 @@ export function EnderecamentoPage() {
                           </div>
                         </div>
                       </div>
-                      <div className="enderecamento-saldo-badge">
-                        📦 Saldo Disponível: {p.estoqueTotal} {p.codvol}
+                      <div className="enderecamento-saldos-comparativo">
+                        <div className="enderecamento-saldo-badge">
+                          🏢 ERP: {p.estoqueErpFisico ?? p.estoqueTotal} {p.codvol}
+                        </div>
+                        <div className="enderecamento-saldo-badge enderecos">
+                          📍 Endereços: {p.totalNosEnderecos ?? 0} {p.codvol}
+                          {(p.totalSeparadoEnderecos ?? 0) > 0 && ` (Sep: ${p.totalSeparadoEnderecos})`}
+                        </div>
+                        {p.temDivergencia && (
+                          <div
+                            className={`enderecamento-badge-divergencia ${
+                              (p.divergenciaEstoque ?? 0) > 0 ? 'sobra' : 'falta'
+                            }`}
+                            title="Diferença entre a soma dos endereços (TGWEXP) e o estoque físico no ERP (TGFEST)"
+                          >
+                            ⚠️ Divergência: {(p.divergenciaEstoque ?? 0) > 0 ? '+' : ''}
+                            {p.divergenciaEstoque} {p.codvol}
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -1452,6 +1722,17 @@ export function EnderecamentoPage() {
                                   Lote: {p.picking.controle}
                                 </span>
                               )}
+                              <div className="enderecamento-local-saldos-pills">
+                                <span className="enderecamento-pill-saldo est">
+                                  Est: <strong>{p.picking.estoqueEndereco ?? 0}</strong>
+                                </span>
+                                <span className="enderecamento-pill-saldo sep">
+                                  Sep: <strong>{p.picking.separadoEndereco ?? 0}</strong>
+                                </span>
+                                <span className="enderecamento-pill-saldo disp">
+                                  Disp: <strong>{p.picking.disponivelEndereco ?? 0}</strong>
+                                </span>
+                              </div>
                             </>
                           ) : (
                             <span className="endereco-chip-sem-endereco">
@@ -1464,6 +1745,14 @@ export function EnderecamentoPage() {
                           <div className="enderecamento-acoes-linha">
                             {p.picking ? (
                               <>
+                                <button
+                                  type="button"
+                                  className="enderecamento-btn-acao estoque"
+                                  title="Lançar estoque, separar ou devolver neste picking"
+                                  onClick={() => handleAbrirModalEstoque(p, p.picking!)}
+                                >
+                                  📊 Estoque
+                                </button>
                                 <button
                                   type="button"
                                   className="enderecamento-btn-acao mover"
@@ -1542,10 +1831,29 @@ export function EnderecamentoPage() {
                                   Lote: {pulmao.controle}
                                 </span>
                               )}
+                              <div className="enderecamento-local-saldos-pills">
+                                <span className="enderecamento-pill-saldo est">
+                                  Est: <strong>{pulmao.estoqueEndereco ?? 0}</strong>
+                                </span>
+                                <span className="enderecamento-pill-saldo sep">
+                                  Sep: <strong>{pulmao.separadoEndereco ?? 0}</strong>
+                                </span>
+                                <span className="enderecamento-pill-saldo disp">
+                                  Disp: <strong>{pulmao.disponivelEndereco ?? 0}</strong>
+                                </span>
+                              </div>
                             </div>
 
                             {podeManipular && (
                               <div className="enderecamento-acoes-linha">
+                                <button
+                                  type="button"
+                                  className="enderecamento-btn-acao estoque"
+                                  title="Lançar estoque, separar ou devolver neste pulmão"
+                                  onClick={() => handleAbrirModalEstoque(p, pulmao)}
+                                >
+                                  📊 Estoque
+                                </button>
                                 <button
                                   type="button"
                                   className="enderecamento-btn-acao promover"
@@ -1658,10 +1966,28 @@ export function EnderecamentoPage() {
                       <div className="enderecamento-historico-item-topo">
                         <span
                           className={`enderecamento-historico-badge-acao ${
-                            h.tipoAcao === 'MOVER' ? 'mover' : h.tipoAcao === 'RETIRAR' ? 'retirar' : 'definir'
+                            h.tipoAcao === 'MOVER'
+                              ? 'mover'
+                              : h.tipoAcao === 'RETIRAR' || h.tipoAcao === 'BAIXAR_SEPARADO'
+                              ? 'retirar'
+                              : h.tipoAcao === 'SEPARAR_ESTOQUE' || h.tipoAcao === 'DEVOLVER_SEPARACAO'
+                              ? 'estoque-sep'
+                              : h.tipoAcao === 'LANCAR_ESTOQUE' || h.tipoAcao === 'AJUSTAR_ESTOQUE'
+                              ? 'estoque-ent'
+                              : 'definir'
                           }`}
                         >
-                          {h.tipoAcao}
+                          {h.tipoAcao === 'LANCAR_ESTOQUE'
+                            ? '📥 ENTRADA ESTOQUE'
+                            : h.tipoAcao === 'AJUSTAR_ESTOQUE'
+                            ? '⚖️ AJUSTE ESTOQUE'
+                            : h.tipoAcao === 'SEPARAR_ESTOQUE'
+                            ? '📤 SEPARAÇÃO'
+                            : h.tipoAcao === 'DEVOLVER_SEPARACAO'
+                            ? '↩️ DEVOLUÇÃO'
+                            : h.tipoAcao === 'BAIXAR_SEPARADO'
+                            ? '🚚 BAIXA SEPARADO'
+                            : h.tipoAcao}
                         </span>
                         <span className="enderecamento-historico-data">
                           {new Date(h.criadoEm).toLocaleString('pt-BR')}
@@ -1818,104 +2144,90 @@ export function EnderecamentoPage() {
           {/* ═══ MODAL: VINCULAR NOVO ENDEREÇO ═══ */}
           {modalVincular.aberto && (
             <div className="enderecamento-modal-backdrop">
-              <div className="enderecamento-modal-box">
-                <h3 className="enderecamento-modal-title">
-                  ➕ {tipoVincularInput === 'PICKING' ? 'Definir Endereço de Picking' : 'Vincular Novo Pulmão'}
-                </h3>
-                <p style={{ margin: 0, fontSize: 14, color: '#334155' }}>
-                  Produto: <strong>{modalVincular.codprod} - {modalVincular.descrprod}</strong>
-                </p>
+              <div className="enderecamento-modal-box enderecamento-modal-vincular">
+                <div className="enderecamento-modal-header">
+                  <h3 className="enderecamento-modal-title">
+                    ➕ {tipoVincularInput === 'PICKING' ? 'Definir Endereço de Picking' : 'Vincular Novo Pulmão'}
+                  </h3>
+                  <button
+                    type="button"
+                    className="enderecamento-btn-clean-close"
+                    onClick={() => setModalVincular({ aberto: false })}
+                    disabled={salvandoVincular}
+                    aria-label="Fechar"
+                  >
+                    ✕
+                  </button>
+                </div>
 
-                <div>
-                  <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>
-                    Tipo de Endereçamento:
-                  </label>
-                  <div style={{ display: 'flex', gap: 10 }}>
-                    <button
-                      type="button"
-                      style={{
-                        flex: 1,
-                        padding: 10,
-                        borderRadius: 10,
-                        fontWeight: 700,
-                        border: tipoVincularInput === 'PICKING' ? '2px solid #16a34a' : '1px solid #cbd5e1',
-                        background: tipoVincularInput === 'PICKING' ? '#dcfce7' : '#ffffff',
-                        color: tipoVincularInput === 'PICKING' ? '#15803d' : '#475569',
-                        cursor: 'pointer',
-                      }}
-                      onClick={() => setTipoVincularInput('PICKING')}
-                    >
-                      📍 Picking (Único)
-                    </button>
-                    <button
-                      type="button"
-                      style={{
-                        flex: 1,
-                        padding: 10,
-                        borderRadius: 10,
-                        fontWeight: 700,
-                        border: tipoVincularInput === 'PULMAO' ? '2px solid #0284c7' : '1px solid #cbd5e1',
-                        background: tipoVincularInput === 'PULMAO' ? '#e0f2fe' : '#ffffff',
-                        color: tipoVincularInput === 'PULMAO' ? '#0369a1' : '#475569',
-                        cursor: 'pointer',
-                      }}
-                      onClick={() => setTipoVincularInput('PULMAO')}
-                    >
-                      📦 Pulmão (Reserva)
-                    </button>
+                <div className="enderecamento-modal-body">
+                  <p className="enderecamento-modal-produto-info">
+                    Produto: <strong>{modalVincular.codprod} - {modalVincular.descrprod}</strong>
+                  </p>
+
+                  <div>
+                    <label className="enderecamento-modal-label">
+                      Tipo de Endereçamento:
+                    </label>
+                    <div className="enderecamento-tipo-grid">
+                      <button
+                        type="button"
+                        className={`enderecamento-tipo-btn ${tipoVincularInput === 'PICKING' ? 'is-picking-active' : ''}`}
+                        onClick={() => setTipoVincularInput('PICKING')}
+                      >
+                        📍 Picking (Único)
+                      </button>
+                      <button
+                        type="button"
+                        className={`enderecamento-tipo-btn ${tipoVincularInput === 'PULMAO' ? 'is-pulmao-active' : ''}`}
+                        onClick={() => setTipoVincularInput('PULMAO')}
+                      >
+                        📦 Pulmão (Reserva)
+                      </button>
+                    </div>
                   </div>
-                </div>
 
-                <div>
-                  <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: '#0f172a', marginBottom: 6 }}>
-                    Código ou Máscara do Endereço:
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex: 01.02.03.01 ou código numérico..."
-                    style={{
-                      width: '100%',
-                      height: 44,
-                      padding: '0 12px',
-                      borderRadius: 10,
-                      border: '2px solid #f97316',
-                      fontFamily: 'JetBrains Mono',
-                      fontWeight: 700,
-                      fontSize: 15,
-                      boxSizing: 'border-box',
-                    }}
-                    value={novoEndInput}
-                    onChange={(e) => setNovoEndInput(e.target.value)}
-                    autoFocus
-                  />
-                </div>
+                  <div>
+                    <label className="enderecamento-modal-label">
+                      Código ou Máscara do Endereço:
+                    </label>
+                    <input
+                      type="text"
+                      className="enderecamento-modal-input-destaque"
+                      placeholder="Ex: 01.02.03.01 ou código numérico..."
+                      value={novoEndInput}
+                      onChange={(e) => setNovoEndInput(e.target.value)}
+                      autoFocus
+                    />
+                  </div>
 
-                <div>
-                  <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#475569', marginBottom: 4 }}>
-                    Lote / Controle (Opcional):
+                  <div>
+                    <label className="enderecamento-modal-label-secundario">
+                      Lote / Controle (Opcional):
+                    </label>
+                    <input
+                      type="text"
+                      className="enderecamento-modal-input"
+                      placeholder="Digitar ou escanear lote (se aplicável)..."
+                      value={loteInput}
+                      onChange={(e) => setLoteInput(e.target.value)}
+                    />
+                  </div>
+
+                  <label className="enderecamento-continuar-toggle">
+                    <input
+                      type="checkbox"
+                      checked={continuarNesteEndereco}
+                      onChange={(e) => setContinuarNesteEndereco(e.target.checked)}
+                    />
+                    <span>Continuar cadastrando neste endereço</span>
                   </label>
-                  <input
-                    type="text"
-                    placeholder="Digitar ou escanear lote (se aplicável)..."
-                    style={{
-                      width: '100%',
-                      height: 40,
-                      padding: '0 12px',
-                      borderRadius: 8,
-                      border: '1px solid #cbd5e1',
-                      fontSize: 14,
-                      fontWeight: 600,
-                      boxSizing: 'border-box',
-                    }}
-                    value={loteInput}
-                    onChange={(e) => setLoteInput(e.target.value)}
-                  />
                 </div>
 
                 <div className="enderecamento-modal-footer">
                   <button
                     type="button"
-                    className="enderecamento-btn-acao"
+                    className="enderecamento-btn-acao enderecamento-btn-cancelar-modal"
                     onClick={() => setModalVincular({ aberto: false })}
                     disabled={salvandoVincular}
                   >
@@ -1923,7 +2235,7 @@ export function EnderecamentoPage() {
                   </button>
                   <button
                     type="button"
-                    className="enderecamento-scanner-btn"
+                    className="enderecamento-scanner-btn enderecamento-btn-confirmar-modal"
                     onClick={handleConfirmarVincular}
                     disabled={salvandoVincular || !novoEndInput.trim()}
                   >
@@ -1933,6 +2245,308 @@ export function EnderecamentoPage() {
               </div>
             </div>
           )}
+
+          {/* ═══ MODAL: EDITAR ENDEREÇO (ATIVO / PICKING) ═══ */}
+          {modalEditarEndereco.aberto && (
+            <div className="enderecamento-modal-backdrop">
+              <div className="enderecamento-modal-box enderecamento-modal-vincular">
+                <div className="enderecamento-modal-header">
+                  <h3 className="enderecamento-modal-title">✏️ Editar Endereço</h3>
+                  <button
+                    type="button"
+                    className="enderecamento-btn-clean-close"
+                    onClick={() => setModalEditarEndereco({ aberto: false, ativo: true, picking: false })}
+                    disabled={salvandoEditarEndereco}
+                    aria-label="Fechar"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="enderecamento-modal-body">
+                  <p className="enderecamento-modal-produto-info">
+                    Endereço: <strong>{modalEditarEndereco.endereco || modalEditarEndereco.codend}</strong> (Cód: {modalEditarEndereco.codend})
+                  </p>
+
+                  <label className="enderecamento-continuar-toggle">
+                    <input
+                      type="checkbox"
+                      checked={modalEditarEndereco.ativo}
+                      onChange={(e) => setModalEditarEndereco((prev) => ({ ...prev, ativo: e.target.checked }))}
+                    />
+                    <span>Endereço Ativo (disponível para uso no WMS)</span>
+                  </label>
+
+                  <div>
+                    <label className="enderecamento-modal-label">Tipo de Endereço:</label>
+                    <div className="enderecamento-tipo-grid">
+                      <button
+                        type="button"
+                        className={`enderecamento-tipo-btn ${modalEditarEndereco.picking ? 'is-picking-active' : ''}`}
+                        onClick={() => setModalEditarEndereco((prev) => ({ ...prev, picking: true }))}
+                      >
+                        📍 Picking
+                      </button>
+                      <button
+                        type="button"
+                        className={`enderecamento-tipo-btn ${!modalEditarEndereco.picking ? 'is-pulmao-active' : ''}`}
+                        onClick={() => setModalEditarEndereco((prev) => ({ ...prev, picking: false }))}
+                      >
+                        📦 Pulmão
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="enderecamento-modal-footer">
+                  <button
+                    type="button"
+                    className="enderecamento-btn-acao enderecamento-btn-cancelar-modal"
+                    onClick={() => setModalEditarEndereco({ aberto: false, ativo: true, picking: false })}
+                    disabled={salvandoEditarEndereco}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    className="enderecamento-scanner-btn enderecamento-btn-confirmar-modal"
+                    onClick={handleSalvarEditarEndereco}
+                    disabled={salvandoEditarEndereco}
+                  >
+                    {salvandoEditarEndereco ? 'Salvando...' : '✓ Salvar Alterações'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ═══ MODAL: ESTOQUE NO ENDEREÇO (TGWEXP: AD_ESTOQUE / AD_SEPARADO) ═══ */}
+          {modalEstoque.aberto && (() => {
+            const estAtual = modalEstoque.estoqueAtual;
+            const sepAtual = modalEstoque.separadoAtual;
+            const dispAtual = Math.max(0, Number((estAtual - sepAtual).toFixed(4)));
+            const qtdNum = Number(qtdEstoqueInput.replace(',', '.'));
+            const qtdValida = qtdEstoqueInput.trim() !== '' && !Number.isNaN(qtdNum);
+
+            let prevEst = estAtual;
+            let prevSep = sepAtual;
+            let erroPreview: string | null = null;
+
+            if (qtdValida) {
+              if (operacaoEstoque === 'LANCAR_ESTOQUE') {
+                if (qtdNum <= 0) erroPreview = 'Informe uma quantidade maior que zero.';
+                else prevEst = Number((estAtual + qtdNum).toFixed(4));
+              } else if (operacaoEstoque === 'AJUSTAR_ESTOQUE') {
+                if (qtdNum < 0) erroPreview = 'A quantidade não pode ser negativa.';
+                else if (qtdNum < sepAtual) erroPreview = `Não pode ser menor que o separado (${sepAtual}).`;
+                else prevEst = Number(qtdNum.toFixed(4));
+              } else if (operacaoEstoque === 'SEPARAR_ESTOQUE') {
+                if (qtdNum <= 0) erroPreview = 'Informe uma quantidade maior que zero.';
+                else if (qtdNum > dispAtual) erroPreview = `Disponível insuficiente (${dispAtual}).`;
+                else prevSep = Number((sepAtual + qtdNum).toFixed(4));
+              } else if (operacaoEstoque === 'DEVOLVER_SEPARACAO') {
+                if (qtdNum <= 0) erroPreview = 'Informe uma quantidade maior que zero.';
+                else if (qtdNum > sepAtual) erroPreview = `Máximo para devolução: ${sepAtual}.`;
+                else prevSep = Number((sepAtual - qtdNum).toFixed(4));
+              } else if (operacaoEstoque === 'BAIXAR_SEPARADO') {
+                if (qtdNum <= 0) erroPreview = 'Informe uma quantidade maior que zero.';
+                else if (qtdNum > sepAtual) erroPreview = `Máximo para baixa: ${sepAtual}.`;
+                else {
+                  prevEst = Number(Math.max(0, estAtual - qtdNum).toFixed(4));
+                  prevSep = Number((sepAtual - qtdNum).toFixed(4));
+                }
+              }
+            }
+
+            const prevDisp = Math.max(0, Number((prevEst - prevSep).toFixed(4)));
+            const exigeMotivo = operacaoEstoque === 'AJUSTAR_ESTOQUE' || operacaoEstoque === 'DEVOLVER_SEPARACAO';
+            const podeConfirmar =
+              !salvandoEstoque &&
+              qtdValida &&
+              !erroPreview &&
+              (!exigeMotivo || motivoEstoqueInput.trim().length > 0);
+
+            const somarAtalho = (valor: number) => {
+              const base = Number(qtdEstoqueInput.replace(',', '.')) || 0;
+              setQtdEstoqueInput(String(Number((base + valor).toFixed(4))));
+            };
+
+            const aplicarTudo = () => {
+              if (operacaoEstoque === 'SEPARAR_ESTOQUE') setQtdEstoqueInput(String(dispAtual));
+              else if (operacaoEstoque === 'DEVOLVER_SEPARACAO' || operacaoEstoque === 'BAIXAR_SEPARADO') setQtdEstoqueInput(String(sepAtual));
+              else if (operacaoEstoque === 'AJUSTAR_ESTOQUE') setQtdEstoqueInput(String(estAtual));
+            };
+
+            return (
+              <div className="enderecamento-modal-backdrop">
+                <div className="enderecamento-modal-box enderecamento-modal-vincular enderecamento-modal-estoque">
+                  <div className="enderecamento-modal-header">
+                    <h3 className="enderecamento-modal-title">📊 Estoque no Endereço</h3>
+                    <button
+                      type="button"
+                      className="enderecamento-btn-clean-close"
+                      onClick={() => setModalEstoque({ aberto: false, estoqueAtual: 0, separadoAtual: 0 })}
+                      disabled={salvandoEstoque}
+                      aria-label="Fechar"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <div className="enderecamento-modal-body">
+                    <div className="enderecamento-modal-produto-info">
+                      <div>
+                        <strong>{modalEstoque.codprod}</strong> - {modalEstoque.descrprod}
+                      </div>
+                      <div style={{ marginTop: 4, fontSize: 13, color: '#475569' }}>
+                        {modalEstoque.tipo === 'PICKING' ? '📍 Picking' : '📦 Pulmão'}:{' '}
+                        <strong>{modalEstoque.endereco}</strong>
+                        {modalEstoque.controle && modalEstoque.controle.trim() !== '' && ` • Lote: ${modalEstoque.controle}`}
+                      </div>
+                    </div>
+
+                    {/* Resumo Atual */}
+                    <div className="enderecamento-estoque-resumo-grid">
+                      <div className="enderecamento-estoque-resumo-card">
+                        <span>Estoque (Total)</span>
+                        <strong>{estAtual} {modalEstoque.codvol}</strong>
+                      </div>
+                      <div className="enderecamento-estoque-resumo-card sep">
+                        <span>Separado</span>
+                        <strong>{sepAtual} {modalEstoque.codvol}</strong>
+                      </div>
+                      <div className="enderecamento-estoque-resumo-card disp">
+                        <span>Disponível</span>
+                        <strong>{dispAtual} {modalEstoque.codvol}</strong>
+                      </div>
+                    </div>
+
+                    {/* Seletor de Operação (Grid 2x2 + Baixa) */}
+                    <div>
+                      <label className="enderecamento-modal-label">Tipo de Operação:</label>
+                      <div className="enderecamento-op-estoque-grid">
+                        <button
+                          type="button"
+                          className={`enderecamento-op-btn ${operacaoEstoque === 'LANCAR_ESTOQUE' ? 'active ent' : ''}`}
+                          onClick={() => setOperacaoEstoque('LANCAR_ESTOQUE')}
+                        >
+                          📥 Lançar Estoque
+                        </button>
+                        <button
+                          type="button"
+                          className={`enderecamento-op-btn ${operacaoEstoque === 'AJUSTAR_ESTOQUE' ? 'active aju' : ''}`}
+                          onClick={() => setOperacaoEstoque('AJUSTAR_ESTOQUE')}
+                        >
+                          ⚖️ Ajustar Total
+                        </button>
+                        <button
+                          type="button"
+                          className={`enderecamento-op-btn ${operacaoEstoque === 'SEPARAR_ESTOQUE' ? 'active sep' : ''}`}
+                          onClick={() => setOperacaoEstoque('SEPARAR_ESTOQUE')}
+                        >
+                          📤 Separar
+                        </button>
+                        <button
+                          type="button"
+                          className={`enderecamento-op-btn ${operacaoEstoque === 'DEVOLVER_SEPARACAO' ? 'active dev' : ''}`}
+                          onClick={() => setOperacaoEstoque('DEVOLVER_SEPARACAO')}
+                        >
+                          ↩️ Devolver Sep.
+                        </button>
+                      </div>
+                      {sepAtual > 0 && (
+                        <button
+                          type="button"
+                          className={`enderecamento-op-btn full ${operacaoEstoque === 'BAIXAR_SEPARADO' ? 'active bai' : ''}`}
+                          onClick={() => setOperacaoEstoque('BAIXAR_SEPARADO')}
+                          style={{ marginTop: 8, width: '100%' }}
+                        >
+                          🚚 Baixar / Expedir Separado ({sepAtual} {modalEstoque.codvol})
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Quantidade + Atalhos */}
+                    <div>
+                      <label className="enderecamento-modal-label">
+                        {operacaoEstoque === 'AJUSTAR_ESTOQUE'
+                          ? `Novo Estoque Total (${modalEstoque.codvol}):`
+                          : `Quantidade (${modalEstoque.codvol}):`}
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        className="enderecamento-modal-input-qtd-grande"
+                        placeholder="0"
+                        value={qtdEstoqueInput}
+                        onChange={(e) => setQtdEstoqueInput(e.target.value)}
+                        autoFocus
+                      />
+                      <div className="enderecamento-atalhos-qtd">
+                        <button type="button" onClick={() => somarAtalho(1)}>+1</button>
+                        <button type="button" onClick={() => somarAtalho(5)}>+5</button>
+                        <button type="button" onClick={() => somarAtalho(10)}>+10</button>
+                        {operacaoEstoque !== 'LANCAR_ESTOQUE' && (
+                          <button type="button" className="tudo" onClick={aplicarTudo}>Tudo</button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Preview Antes -> Depois */}
+                    {qtdValida && (
+                      <div className={`enderecamento-estoque-preview ${erroPreview ? 'erro' : ''}`}>
+                        {erroPreview ? (
+                          <span>⚠️ {erroPreview}</span>
+                        ) : (
+                          <span>
+                            Est: <strong>{estAtual} → {prevEst}</strong> • Sep: <strong>{sepAtual} → {prevSep}</strong> • Disp:{' '}
+                            <strong>{dispAtual} → {prevDisp}</strong>
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Motivo */}
+                    <div>
+                      <label className="enderecamento-modal-label-secundario">
+                        Motivo {exigeMotivo ? '(Obrigatório)' : '(Opcional)'}:
+                      </label>
+                      <input
+                        type="text"
+                        className="enderecamento-modal-input"
+                        placeholder={
+                          exigeMotivo
+                            ? 'Informe o motivo do ajuste ou devolução...'
+                            : 'Observação opcional para o histórico...'
+                        }
+                        value={motivoEstoqueInput}
+                        onChange={(e) => setMotivoEstoqueInput(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="enderecamento-modal-footer">
+                    <button
+                      type="button"
+                      className="enderecamento-btn-acao enderecamento-btn-cancelar-modal"
+                      onClick={() => setModalEstoque({ aberto: false, estoqueAtual: 0, separadoAtual: 0 })}
+                      disabled={salvandoEstoque}
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      className="enderecamento-scanner-btn enderecamento-btn-confirmar-modal"
+                      onClick={handleConfirmarMovimentacaoEstoque}
+                      disabled={!podeConfirmar}
+                    >
+                      {salvandoEstoque ? 'Salvando...' : '✓ Confirmar Operação'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* ═══ MODAL: RETIRAR / DESENDEREÇAR ═══ */}
           {modalRetirar.aberto && (

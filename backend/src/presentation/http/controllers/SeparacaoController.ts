@@ -33,7 +33,8 @@ export class SeparacaoController {
   async listarCargas(req: Request, res: Response): Promise<void> {
     try {
       const filtroOrdem = req.query.ordemCarga ? Number(req.query.ordemCarga) : undefined;
-      const cargas = await this.listarCargasUseCase.execute(filtroOrdem, req.correlationId);
+      const statusFiltro = req.query.status === 'FINALIZADAS' ? 'FINALIZADAS' : 'PENDENTES';
+      const cargas = await this.listarCargasUseCase.execute(filtroOrdem, req.correlationId, statusFiltro);
       res.status(200).json(cargas);
     } catch (error: any) {
       res.status(500).json({ error: limparErroSankhya(error.message || 'Erro ao listar cargas pendentes.') });

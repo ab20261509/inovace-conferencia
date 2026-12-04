@@ -127,23 +127,45 @@ export function ConferenciaEntradaPage() {
 
   const [sessao, setSessao] = useState<SessaoConferenciaEntrada | null>(null);
   const sessaoRef = useRef<SessaoConferenciaEntrada | null>(null);
+  const operacaoConcluidaRef = useRef(false);
 
   useEffect(() => {
     sessaoRef.current = sessao;
   }, [sessao]);
 
   useEffect(() => {
-    return () => {
+    const pausarSeAtiva = () => {
       const s = sessaoRef.current;
-      if (s && s.id && s.status !== 'Conferido' && s.status !== 'Enviado ao Sankhya') {
+      if (s && s.id && !operacaoConcluidaRef.current && s.status !== 'Conferido' && s.status !== 'Enviado ao Sankhya') {
         notificacaoService.pausarOperacao(`ENT-${s.id}`, user?.nomeUsu);
       }
+    };
+
+    const handleVisibilityChange = () => {
+      const s = sessaoRef.current;
+      if (!s || !s.id || operacaoConcluidaRef.current || s.status === 'Conferido' || s.status === 'Enviado ao Sankhya') return;
+      if (document.visibilityState === 'hidden') {
+        notificacaoService.pausarOperacao(`ENT-${s.id}`, user?.nomeUsu);
+      } else if (document.visibilityState === 'visible') {
+        notificacaoService.retomarOperacao(`ENT-${s.id}`, user?.nomeUsu);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', pausarSeAtiva);
+    window.addEventListener('beforeunload', pausarSeAtiva);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', pausarSeAtiva);
+      window.removeEventListener('beforeunload', pausarSeAtiva);
+      pausarSeAtiva();
     };
   }, [user]);
 
   const handleVoltar = () => {
     const s = sessaoRef.current;
-    if (s && s.id && s.status !== 'Conferido' && s.status !== 'Enviado ao Sankhya') {
+    if (s && s.id && !operacaoConcluidaRef.current && s.status !== 'Conferido' && s.status !== 'Enviado ao Sankhya') {
       notificacaoService.pausarOperacao(`ENT-${s.id}`, user?.nomeUsu);
     }
     navigate('/recebimento');
@@ -1737,6 +1759,7 @@ export function ConferenciaEntradaPage() {
 
     try {
       const res = await recebimentoService.finalizarNivel(sessao.id, nivelAtual);
+      operacaoConcluidaRef.current = true;
       setModalFinalizarAberto(false);
       setResultadoFinalizacao(res);
       setModalResultadoAberto(true);
@@ -1761,6 +1784,7 @@ export function ConferenciaEntradaPage() {
     setErro(null);
     try {
       await recebimentoService.iniciarConferencia(sessao.nunotas, novoNivel);
+      operacaoConcluidaRef.current = false;
       setModalResultadoAberto(false);
       await inicializar();
       tocarAlertaSucesso();
