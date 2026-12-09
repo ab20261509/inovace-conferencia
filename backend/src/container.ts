@@ -204,7 +204,8 @@ export async function buildApp(customClient?: Client): Promise<Application> {
     gatewayAdapter,
     conferenciaEntradaRepo,
     configTelasRepo,
-    permissoesRepo
+    permissoesRepo,
+    configSistemaRepo
   );
   const obterItensConferenciaEntradaUseCase = new ObterItensConferenciaEntradaUseCase(
     gatewayAdapter,
@@ -243,7 +244,11 @@ export async function buildApp(customClient?: Client): Promise<Application> {
     desmembrarItemService,
     ocorrenciaEntradaRepo
   );
-  const listarTodasConferenciasUseCase = new ListarTodasConferenciasEntradaUseCase(gatewayAdapter, conferenciaEntradaRepo);
+  const listarTodasConferenciasUseCase = new ListarTodasConferenciasEntradaUseCase(
+    gatewayAdapter,
+    conferenciaEntradaRepo,
+    configSistemaRepo,
+  );
   const solicitarRecontagemEntradaUseCase = new SolicitarRecontagemEntradaUseCase(conferenciaEntradaRepo, auditService);
   const recuperarContagemReiniciadaUseCase = new RecuperarContagemReiniciadaUseCase(
     conferenciaEntradaRepo,
@@ -320,7 +325,7 @@ export async function buildApp(customClient?: Client): Promise<Application> {
     listarConfiguracaoTelasUseCase,
     salvarConfiguracaoTelaUseCase,
   );
-  const configuracaoSistemaController = new ConfiguracaoSistemaController(configSistemaRepo);
+  const configuracaoSistemaController = new ConfiguracaoSistemaController(configSistemaRepo, gatewayAdapter);
   const conferenciaEntradaController = new ConferenciaEntradaController(
     listarNotasEntradaUseCase,
     obterItensConferenciaEntradaUseCase,

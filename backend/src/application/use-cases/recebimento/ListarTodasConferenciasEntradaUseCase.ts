@@ -1,5 +1,6 @@
 import { IGatewayPort } from '../../../domain/ports/IGatewayPort.js';
 import { IConferenciaEntradaRepository } from '../../../domain/ports/IConferenciaEntradaRepository.js';
+import { IConfiguracaoSistemaRepository } from '../../../domain/ports/IConfiguracaoSistemaRepository.js';
 import {
   ConferenciaEntradaResumo,
   BackupDisponivelResumo,
@@ -34,7 +35,8 @@ function agruparBipagensEmItensBackup(bipagens: BipagemEntrada[]): ItemBackupRes
 export class ListarTodasConferenciasEntradaUseCase {
   constructor(
     private readonly gateway: IGatewayPort,
-    private readonly conferenciaRepo: IConferenciaEntradaRepository
+    private readonly conferenciaRepo: IConferenciaEntradaRepository,
+    private readonly configSistemaRepo?: IConfiguracaoSistemaRepository,
   ) {}
 
   async execute(correlationId?: string): Promise<ConferenciaEntradaResumo[]> {
@@ -71,6 +73,24 @@ export class ListarTodasConferenciasEntradaUseCase {
     // a) Notas de compra abertas no ERP (TIPMOV = 'C' AND STATUSNOTA <> 'L')
     // b) Notas das sessões locais (caso alguma já tenha sido liberada ou pertença a outro status)
     try {
+      let filtroNaturezaSql = '';
+      if (this.configSistemaRepo) {
+        try {
+          const natParam = await this.configSistemaRepo.obterParametro('recebimento_naturezas_permitidas');
+          if (natParam && natParam.trim()) {
+            const codnats = natParam
+              .split(',')
+              .map((c) => Number(c.trim()))
+              .filter((n) => !Number.isNaN(n) && n > 0);
+            if (codnats.length > 0) {
+              filtroNaturezaSql = `AND CAB.CODNAT IN (${codnats.join(',')})`;
+            }
+          }
+        } catch {
+          // Silencioso
+        }
+      }
+
       const condicaoSessoes = nunotasArr.length > 0 ? `OR CAB.NUNOTA IN (${nunotasArr.join(', ')})` : '';
       const sql = `
 SELECT
@@ -94,6 +114,7 @@ LEFT JOIN (
     GROUP BY NUNOTA
 ) ITE ON ITE.NUNOTA = CAB.NUNOTA
 WHERE CAB.DTNEG >= TO_DATE('01/01/2026', 'DD/MM/YYYY')
+  ${filtroNaturezaSql}
   AND (
     (CAB.TIPMOV = 'C' AND CAB.STATUSNOTA <> 'L')
     ${condicaoSessoes}

@@ -70,6 +70,10 @@ export function GestaoAcessosPage() {
   const [paramShelfLifeDias, setParamShelfLifeDias] = useState<number>(90);
   const [loadingParametros, setLoadingParametros] = useState<boolean>(false);
   const [paramIntegrarEnderecamentoSaida, setParamIntegrarEnderecamentoSaida] = useState<boolean>(false);
+  const [naturezasPermitidas, setNaturezasPermitidas] = useState<Array<{ codnat: number; descrnat: string }>>([]);
+  const [buscaNatureza, setBuscaNatureza] = useState<string>('');
+  const [resultadosNatureza, setResultadosNatureza] = useState<Array<{ codnat: number; descrnat: string }>>([]);
+  const [buscandoNatureza, setBuscandoNatureza] = useState<boolean>(false);
   const [salvandoParametro, setSalvandoParametro] = useState<boolean>(false);
   const [salvandoShelfLife, setSalvandoShelfLife] = useState<boolean>(false);
   const [descricoesAbertas, setDescricoesAbertas] = useState<{ n1: boolean; n2: boolean; shelfLife: boolean; versaoApp: boolean }>({
@@ -238,6 +242,27 @@ export function GestaoAcessosPage() {
             setParamIntegrarEnderecamentoSaida(
               String(params['enderecamento_integrar_separacao_saida'].valor).toLowerCase() === 'true',
             );
+          }
+          if (params['recebimento_naturezas_permitidas']?.valor) {
+            const cods = String(params['recebimento_naturezas_permitidas'].valor)
+              .split(',')
+              .map((c) => Number(c.trim()))
+              .filter((n) => !Number.isNaN(n) && n > 0);
+            if (cods.length > 0) {
+              try {
+                const nats = await configSistemaService.listarNaturezas({ codigos: cods });
+                const mapaNat = new Map(nats.map((n) => [n.codnat, n.descrnat]));
+                if (!cancelado) {
+                  setNaturezasPermitidas(
+                    cods.map((codnat) => ({ codnat, descrnat: mapaNat.get(codnat) || `Natureza ${codnat}` })),
+                  );
+                }
+              } catch {
+                if (!cancelado) {
+                  setNaturezasPermitidas(cods.map((codnat) => ({ codnat, descrnat: `Natureza ${codnat}` })));
+                }
+              }
+            }
           }
 
           // Carregar configuração de atualização do app Android
@@ -1554,6 +1579,216 @@ export function GestaoAcessosPage() {
                             />
                             <span className="toggle-slider toggle-operacao" />
                           </label>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* CARD: NATUREZAS PERMITIDAS NA CONFERÊNCIA DE ENTRADA */}
+                    <div className="gestao-parametro-card">
+                      <div className="gestao-parametro-header" style={{ alignItems: 'flex-start' }}>
+                        <div className="gestao-parametro-info" style={{ width: '100%' }}>
+                          <div className="gestao-parametro-titulo-row">
+                            <span className="gestao-parametro-icone">🏷️</span>
+                            <h4 className="gestao-parametro-titulo">
+                              Naturezas Permitidas na Conferência de Entrada (CAB.CODNAT)
+                            </h4>
+                            <span className={`badge-parametro-status ${naturezasPermitidas.length > 0 ? 'ativo' : 'inativo'}`}>
+                              {naturezasPermitidas.length > 0
+                                ? `✓ ${naturezasPermitidas.length} selecionada(s)`
+                                : 'Todas (sem filtro)'}
+                            </span>
+                          </div>
+                          <p className="gestao-parametro-resumo-curto">
+                            Restringe as notas de compras exibidas na Conferência de Entrada e na Gestão de Recebimento às naturezas (TGFNAT) selecionadas abaixo. Deixe vazio para listar todas as naturezas.
+                          </p>
+
+                          {/* Chips das naturezas selecionadas */}
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+                            {naturezasPermitidas.length === 0 ? (
+                              <span style={{ fontSize: 13, color: '#64748b', fontStyle: 'italic' }}>
+                                Nenhuma natureza configurada — todas as notas de compra serão exibidas.
+                              </span>
+                            ) : (
+                              naturezasPermitidas.map((nat) => (
+                                <span
+                                  key={nat.codnat}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    padding: '5px 10px',
+                                    borderRadius: 999,
+                                    background: '#eff6ff',
+                                    border: '1px solid #bfdbfe',
+                                    color: '#1d4ed8',
+                                    fontSize: 13,
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  <strong>{nat.codnat}</strong> - {nat.descrnat}
+                                  <button
+                                    type="button"
+                                    disabled={salvandoParametro}
+                                    onClick={async () => {
+                                      const novaLista = naturezasPermitidas.filter((n) => n.codnat !== nat.codnat);
+                                      try {
+                                        setSalvandoParametro(true);
+                                        await configSistemaService.salvarParametro(
+                                          'recebimento_naturezas_permitidas',
+                                          novaLista.map((n) => n.codnat).join(','),
+                                          'Naturezas (CAB.CODNAT) permitidas na fila de Conferência de Entrada e Gestão de Recebimento',
+                                        );
+                                        setNaturezasPermitidas(novaLista);
+                                      } catch (err: any) {
+                                        alert(err?.response?.data?.error || err?.message || 'Erro ao remover natureza.');
+                                      } finally {
+                                        setSalvandoParametro(false);
+                                      }
+                                    }}
+                                    style={{
+                                      border: 'none',
+                                      background: 'transparent',
+                                      color: '#1e40af',
+                                      cursor: 'pointer',
+                                      fontWeight: 800,
+                                      padding: '0 2px',
+                                      fontSize: 14,
+                                    }}
+                                    title="Remover natureza"
+                                  >
+                                    ✕
+                                  </button>
+                                </span>
+                              ))
+                            )}
+                          </div>
+
+                          {/* Busca na TGFNAT */}
+                          <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                            <input
+                              type="text"
+                              value={buscaNatureza}
+                              onChange={(e) => setBuscaNatureza(e.target.value)}
+                              onKeyDown={async (e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  try {
+                                    setBuscandoNatureza(true);
+                                    const lista = await configSistemaService.listarNaturezas({ termo: buscaNatureza.trim() });
+                                    setResultadosNatureza(lista);
+                                  } catch (err: any) {
+                                    alert(err?.response?.data?.error || err?.message || 'Erro ao buscar naturezas.');
+                                  } finally {
+                                    setBuscandoNatureza(false);
+                                  }
+                                }
+                              }}
+                              placeholder="Buscar natureza na TGFNAT por código (ex: 101001) ou descrição..."
+                              style={{
+                                flex: '1 1 260px',
+                                height: 40,
+                                padding: '0 12px',
+                                borderRadius: 8,
+                                border: '1px solid #cbd5e1',
+                                fontSize: 14,
+                              }}
+                            />
+                            <button
+                              type="button"
+                              disabled={buscandoNatureza}
+                              onClick={async () => {
+                                try {
+                                  setBuscandoNatureza(true);
+                                  const lista = await configSistemaService.listarNaturezas({ termo: buscaNatureza.trim() });
+                                  setResultadosNatureza(lista);
+                                } catch (err: any) {
+                                  alert(err?.response?.data?.error || err?.message || 'Erro ao buscar naturezas.');
+                                } finally {
+                                  setBuscandoNatureza(false);
+                                }
+                              }}
+                              style={{
+                                height: 40,
+                                padding: '0 16px',
+                                borderRadius: 8,
+                                border: 'none',
+                                background: '#0f172a',
+                                color: '#ffffff',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {buscandoNatureza ? 'Buscando...' : '🔍 Buscar TGFNAT'}
+                            </button>
+                          </div>
+
+                          {/* Resultados da busca para adicionar */}
+                          {resultadosNatureza.length > 0 && (
+                            <div
+                              style={{
+                                marginTop: 8,
+                                maxHeight: 200,
+                                overflowY: 'auto',
+                                border: '1px solid #e2e8f0',
+                                borderRadius: 8,
+                                background: '#f8fafc',
+                              }}
+                            >
+                              {resultadosNatureza.map((nat) => {
+                                const jaAdicionada = naturezasPermitidas.some((n) => n.codnat === nat.codnat);
+                                return (
+                                  <div
+                                    key={nat.codnat}
+                                    style={{
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      padding: '8px 12px',
+                                      borderBottom: '1px solid #e2e8f0',
+                                      fontSize: 13,
+                                    }}
+                                  >
+                                    <span>
+                                      <strong>{nat.codnat}</strong> - {nat.descrnat}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={jaAdicionada || salvandoParametro}
+                                      onClick={async () => {
+                                        if (jaAdicionada) return;
+                                        const novaLista = [...naturezasPermitidas, nat];
+                                        try {
+                                          setSalvandoParametro(true);
+                                          await configSistemaService.salvarParametro(
+                                            'recebimento_naturezas_permitidas',
+                                            novaLista.map((n) => n.codnat).join(','),
+                                            'Naturezas (CAB.CODNAT) permitidas na fila de Conferência de Entrada e Gestão de Recebimento',
+                                          );
+                                          setNaturezasPermitidas(novaLista);
+                                        } catch (err: any) {
+                                          alert(err?.response?.data?.error || err?.message || 'Erro ao adicionar natureza.');
+                                        } finally {
+                                          setSalvandoParametro(false);
+                                        }
+                                      }}
+                                      style={{
+                                        padding: '4px 10px',
+                                        borderRadius: 6,
+                                        border: 'none',
+                                        background: jaAdicionada ? '#cbd5e1' : '#16a34a',
+                                        color: '#ffffff',
+                                        fontWeight: 700,
+                                        fontSize: 12,
+                                        cursor: jaAdicionada ? 'default' : 'pointer',
+                                      }}
+                                    >
+                                      {jaAdicionada ? '✓ Adicionada' : '+ Adicionar'}
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>

@@ -1,6 +1,7 @@
 import { IGatewayPort } from '../../../domain/ports/IGatewayPort.js';
 import { IConferenciaEntradaRepository } from '../../../domain/ports/IConferenciaEntradaRepository.js';
 import { IConfiguracaoTelasRepository } from '../../../domain/ports/IConfiguracaoTelasRepository.js';
+import { IConfiguracaoSistemaRepository } from '../../../domain/ports/IConfiguracaoSistemaRepository.js';
 import { IPermissoesRepository } from '../../../domain/ports/IPermissoesRepository.js';
 import { NotaEntrada, StatusConferenciaEntrada } from '../../../domain/entities/ConferenciaEntrada.js';
 
@@ -17,10 +18,30 @@ export class ListarNotasEntradaUseCase {
     private readonly gateway: IGatewayPort,
     private readonly conferenciaRepo: IConferenciaEntradaRepository,
     private readonly configTelasRepo?: IConfiguracaoTelasRepository,
-    private readonly permissoesRepo?: IPermissoesRepository
+    private readonly permissoesRepo?: IPermissoesRepository,
+    private readonly configSistemaRepo?: IConfiguracaoSistemaRepository,
   ) {}
 
   async execute(filtros?: ListarNotasEntradaFiltros, correlationId?: string): Promise<NotaEntrada[]> {
+    // Obter naturezas (CAB.CODNAT) configuradas no parâmetro global
+    let filtroNaturezaSql = '';
+    if (this.configSistemaRepo) {
+      try {
+        const natParam = await this.configSistemaRepo.obterParametro('recebimento_naturezas_permitidas');
+        if (natParam && natParam.trim()) {
+          const codnats = natParam
+            .split(',')
+            .map((c) => Number(c.trim()))
+            .filter((n) => !Number.isNaN(n) && n > 0);
+          if (codnats.length > 0) {
+            filtroNaturezaSql = `AND CAB.CODNAT IN (${codnats.join(',')})`;
+          }
+        }
+      } catch {
+        // Silencioso: se falhar leitura do parâmetro, não bloqueia a fila
+      }
+    }
+
     const sql = `
 SELECT
     CAB.NUNOTA,
@@ -51,6 +72,7 @@ LEFT JOIN (
 WHERE CAB.TIPMOV = 'C'
   AND CAB.STATUSNOTA <> 'L'
   AND CAB.DTNEG >= TO_DATE('01/01/2026', 'DD/MM/YYYY')
+  ${filtroNaturezaSql}
 ORDER BY CAB.DTNEG DESC, CAB.NUNOTA DESC
     `.trim();
 

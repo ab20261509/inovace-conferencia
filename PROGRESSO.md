@@ -1,5 +1,13 @@
 # Registro de Progresso e Entregas - Conferência de Entrada & Gestão de Recebimento
 
+## Atualização: Filtro Configurável de Naturezas (`CAB.CODNAT`) e Corte de Data (`DTNEG >= 01/01/2026`) nas Notas de Compras
+
+- **Parâmetro Global (`recebimento_naturezas_permitidas`):**
+  - Novo card em **Gestão de Acessos → Parâmetros** ([`GestaoAcessos.tsx`](./frontend/src/presentation/pages/GestaoAcessos.tsx)) com busca em tempo real na tabela `TGFNAT` do Sankhya (por código ou descrição) e seleção múltipla em formato de chips removíveis.
+  - Novo endpoint `GET /api/configuracoes/sistema/naturezas` em [`ConfiguracaoSistemaController.ts`](./backend/src/presentation/http/controllers/ConfiguracaoSistemaController.ts) e [`configuracaoSistemaRoutes.ts`](./backend/src/presentation/http/routes/configuracaoSistemaRoutes.ts).
+- **Aplicação na Leitura das Notas de Compras:**
+  - [`ListarNotasEntradaUseCase.ts`](./backend/src/application/use-cases/recebimento/ListarNotasEntradaUseCase.ts) e [`ListarTodasConferenciasEntradaUseCase.ts`](./backend/src/application/use-cases/recebimento/ListarTodasConferenciasEntradaUseCase.ts) agora aplicam `CAB.DTNEG >= TO_DATE('01/01/2026', 'DD/MM/YYYY')` e, quando houver naturezas configuradas, `AND CAB.CODNAT IN (...)` (se vazio, lista todas normalmente).
+
 ## Atualização: Integração Opcional Separação ⟷ Reabastecimento ⟷ Conferência de Saída com Estoque de Endereços (`TGWEXP`) e Status Explícito na Fila
 
 ### O que há de novo:
