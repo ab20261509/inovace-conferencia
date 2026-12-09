@@ -74,6 +74,7 @@ export function GestaoAcessosPage() {
   const [buscaNatureza, setBuscaNatureza] = useState<string>('');
   const [resultadosNatureza, setResultadosNatureza] = useState<Array<{ codnat: number; descrnat: string }>>([]);
   const [buscandoNatureza, setBuscandoNatureza] = useState<boolean>(false);
+  const [naturezasConfigAberta, setNaturezasConfigAberta] = useState<boolean>(false);
   const [salvandoParametro, setSalvandoParametro] = useState<boolean>(false);
   const [salvandoShelfLife, setSalvandoShelfLife] = useState<boolean>(false);
   const [descricoesAbertas, setDescricoesAbertas] = useState<{ n1: boolean; n2: boolean; shelfLife: boolean; versaoApp: boolean }>({
@@ -1601,8 +1602,20 @@ export function GestaoAcessosPage() {
                           <p className="gestao-parametro-resumo-curto">
                             Restringe as notas de compras exibidas na Conferência de Entrada e na Gestão de Recebimento às naturezas (TGFNAT) selecionadas abaixo. Deixe vazio para listar todas as naturezas.
                           </p>
+                          <button
+                            type="button"
+                            className="gestao-parametro-btn-toggle"
+                            onClick={() => setNaturezasConfigAberta((prev) => !prev)}
+                            title={naturezasConfigAberta ? 'Ocultar configuração' : 'Exibir configuração de naturezas'}
+                          >
+                            <span>
+                              {naturezasConfigAberta ? '▲ Ocultar configuração' : 'ℹ️ Configurar naturezas ▼'}
+                            </span>
+                          </button>
 
-                          {/* Chips das naturezas selecionadas */}
+                          {naturezasConfigAberta && (
+                            <>
+                              {/* Chips das naturezas selecionadas */}
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
                             {naturezasPermitidas.length === 0 ? (
                               <span style={{ fontSize: 13, color: '#64748b', fontStyle: 'italic' }}>
@@ -1788,6 +1801,8 @@ export function GestaoAcessosPage() {
                                 );
                               })}
                             </div>
+                          )}
+                            </>
                           )}
                         </div>
                       </div>
