@@ -82,6 +82,12 @@ export class ApkBuildService {
       ? path.resolve(rootDir, 'frontend')
       : path.resolve(rootDir, '../frontend');
 
+    if (!fs.existsSync(frontendDir)) {
+      throw new Error(
+        'Compilação nativa de APK indisponível neste servidor (ambiente Docker sem pasta frontend/Android SDK). Compile o APK na máquina de desenvolvimento e utilize o botão "Importar APK" (ou adicione o arquivo em backend/uploads/apks/).',
+      );
+    }
+
     const androidAppDir = path.join(frontendDir, 'android', 'app');
     const buildGradlePath = path.join(androidAppDir, 'build.gradle');
     const androidDir = path.join(frontendDir, 'android');
