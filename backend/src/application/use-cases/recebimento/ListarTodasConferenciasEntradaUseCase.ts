@@ -93,8 +93,11 @@ LEFT JOIN (
     FROM TGFITE
     GROUP BY NUNOTA
 ) ITE ON ITE.NUNOTA = CAB.NUNOTA
-WHERE (CAB.TIPMOV = 'C' AND CAB.STATUSNOTA <> 'L' AND CAB.DTNEG >= TO_DATE('01/01/2026', 'DD/MM/YYYY'))
-   ${condicaoSessoes}
+WHERE CAB.DTNEG >= TO_DATE('01/01/2026', 'DD/MM/YYYY')
+  AND (
+    (CAB.TIPMOV = 'C' AND CAB.STATUSNOTA <> 'L')
+    ${condicaoSessoes}
+  )
 ORDER BY CAB.DTNEG DESC, CAB.NUNOTA DESC
       `.trim();
 
@@ -228,6 +231,10 @@ ORDER BY CAB.DTNEG DESC, CAB.NUNOTA DESC
       }
 
       const primeiraNotaInfo = sessao.nunotas.map((n) => mapaNotasSankhya[n]).find((info) => !!info);
+      if (!primeiraNotaInfo) {
+        // Ignora sessões antigas (DTNEG < 01/01/2026) ou cujas notas não existem mais no ERP
+        continue;
+      }
       const chavenfe = sessao.chavenfe || primeiraNotaInfo?.chavenfe;
       const numnota = sessao.numnota || primeiraNotaInfo?.numnota;
       const codparc = sessao.codparc || primeiraNotaInfo?.codparc;
